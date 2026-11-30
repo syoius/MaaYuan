@@ -576,6 +576,7 @@ class AutoFormation(CustomAction):
             return None
 
         cache_file = resource_root.parent / "copilot-cache" / filename
+        logger.info(f"读取编队方案: {cache_file.resolve()}")
         if not cache_file.exists():
             logger.error(f"未找到 copilot 缓存: {cache_file}")
             return None
@@ -584,6 +585,15 @@ class AutoFormation(CustomAction):
             with open(cache_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
             opers = data.get("opers", [])
+            if not isinstance(opers, list) or not opers:
+                logger.error("编队方案必须包含非空的 opers 名单")
+                return None
+            for slot, oper in enumerate(opers, start=1):
+                name = oper.get("name") if isinstance(oper, dict) else None
+                if not isinstance(name, str) or not name.strip():
+                    logger.error(f"编队方案第 {slot} 位缺少有效的密探名称")
+                    return None
+                oper["name"] = name.strip()
             for oper in opers:
                 operator = self._operators.get(oper.get("name"))
                 required, forbidden = self._map_discs(oper, operator)
@@ -696,11 +706,13 @@ class AutoFormation(CustomAction):
             return
         context.run_task(self.SCROLL_TASK)
 
-    def _click_box(self, context: Context, box: Tuple[int, int, int, int]):
+    def _click_box(self, context: Context, box: Tuple[int, int, int, int]) -> bool:
+        if _should_stop_ctx(context):
+            return False
         ox, oy, ow, oh = self.TARGET_OFFSET
         cx = box[0] + ox + (box[2] + ow) // 2
         cy = box[1] + oy + (box[3] + oh) // 2
-        context.tasker.controller.post_click(cx, cy).wait()
+        return context.tasker.controller.post_click(cx, cy).wait().succeeded
 
     def _stop_task(self, context: Context):
         """请求停止整个任务，避免后续节点继续运行。"""
@@ -713,7 +725,9 @@ class AutoFormation(CustomAction):
         except Exception:
             logger.exception("请求停止任务时异常")
 
-    def _remove_old_first(self, context: Context):
+    def _remove_old_first(self, context: Context) -> bool:
+        if _should_stop_ctx(context):
+            return False
         logger.info("移除原一号位")
         result = context.run_task("自动编队-移除一号位")
         if (
@@ -722,6 +736,8 @@ class AutoFormation(CustomAction):
             or not result.status.succeeded
         ):
             logger.warning("自动编队-移除一号位 执行失败")
+            return False
+        return True
 
     def _exists_already_deployed(
         self, context: Context, img, hit_box: Tuple[int, int, int, int]
@@ -758,16 +774,29 @@ class AutoFormation(CustomAction):
             logger.warning("重置列表滚动位置失败")
         return ok
 
+    @staticmethod
+    def _single_filter_key(value: object) -> Optional[str]:
+        values = value if isinstance(value, (list, tuple)) else (value,)
+        keys = {item.strip() for item in values if isinstance(item, str) and item.strip()}
+        return next(iter(keys)) if len(keys) == 1 else None
+
     def _build_filter_overrides(
-        self, attr_roi: Tuple[int, int, int, int], sub_roi: Tuple[int, int, int, int]
+        self,
+        attr_roi: Optional[Tuple[int, int, int, int]],
+        sub_roi: Optional[Tuple[int, int, int, int]],
     ) -> Dict:
         return {
-            self.FILTER_ATTR_NODE: {
-                "action": {"type": "Click", "param": {"target": list(attr_roi)}},
-            },
-            self.FILTER_PROF_NODE: {
-                "action": {"type": "Click", "param": {"target": list(sub_roi)}},
-            },
+            node: {
+                "action": (
+                    {"type": "Click", "param": {"target": list(roi)}}
+                    if roi is not None
+                    else {"type": "DoNothing", "param": {}}
+                ),
+            }
+            for node, roi in (
+                (self.FILTER_ATTR_NODE, attr_roi),
+                (self.FILTER_PROF_NODE, sub_roi),
+            )
         }
 
     def _apply_filters(self, context: Context, oper: Dict) -> bool:
@@ -775,11 +804,10 @@ class AutoFormation(CustomAction):
             return False
         prof = oper.get("prof")
         sub_prof = oper.get("subProf")
-        attr_roi = self.ATTR_FILTER_ROIS.get(prof or "")
-        sub_roi = self.SUBPROF_FILTER_ROIS.get(sub_prof or "")
+        attr_roi = self.ATTR_FILTER_ROIS.get(self._single_filter_key(prof) or "")
+        sub_roi = self.SUBPROF_FILTER_ROIS.get(self._single_filter_key(sub_prof) or "")
         if not attr_roi or not sub_roi:
-            logger.warning(f"缺少筛选坐标，跳过筛选: prof={prof}, subProf={sub_prof}")
-            return False
+            logger.info(f"仅应用可确定的筛选项: prof={prof}, subProf={sub_prof}")
 
         overrides = self._build_filter_overrides(attr_roi, sub_roi)
         result = context.run_task(self.FILTER_ENTRY_NODE, overrides)
@@ -823,15 +851,17 @@ class AutoFormation(CustomAction):
                         and reco.best_result.box
                     ):
                         box = tuple(int(v) for v in reco.best_result.box)
-                        if need_check_first:
-                            if self._exists_already_deployed(context, img, box):
-                                logger.info(f"{target_name} 已在一号位")
-                                return True
-                            self._click_box(context, box)
-                            time.sleep(0.5)
-                            self._remove_old_first(context)
+                        if need_check_first and self._exists_already_deployed(
+                            context, img, box
+                        ):
+                            logger.info(f"{target_name} 已在一号位")
                             return True
-                        self._click_box(context, box)
+                        if not self._click_box(context, box):
+                            logger.error(f"点击目标密探失败: {target_name}")
+                            return False
+                        if need_check_first:
+                            time.sleep(0.5)
+                            return self._remove_old_first(context)
                         return True
             self._scroll_once(context)
             attempts += 1
@@ -862,16 +892,24 @@ class AutoFormation(CustomAction):
         context: Context,
         argv: CustomAction.RunArg,
     ) -> CustomAction.RunResult:
+        try:
+            success = self._run_formation(context, argv)
+        except Exception:
+            logger.exception("自动编队发生异常，编队失败")
+            success = False
+        return CustomAction.RunResult(success=success)
+
+    def _run_formation(self, context: Context, argv: CustomAction.RunArg) -> bool:
         if _should_stop_ctx(context):
             logger.info("检测到主动结束任务，终止自动编队")
-            return CustomAction.RunResult(success=False)
+            return False
         params = self._parse_action_param(argv) or {}
         resource_root = self._resolve_resource_root(
             str(params.get("resource", "") or "")
         )
         if not resource_root:
             logger.error("未找到资源目录，停止自动编队")
-            return CustomAction.RunResult(success=False)
+            return False
 
         name_lower = resource_root.name.lower()
         resource_hint_lower = str(params.get("resource", "") or "").strip().lower()
@@ -884,29 +922,30 @@ class AutoFormation(CustomAction):
 
         plan = self._load_plan(resource_root)
         if not plan:
-            return CustomAction.RunResult(success=False)
-        AutoFormation._last_plan = plan
+            return False
 
         opers: List[Dict] = plan.get("opers", [])
         if not opers:
             logger.error("编队信息为空")
-            return CustomAction.RunResult(success=False)
+            return False
 
+        logger.info(f"编队目标名单: {[oper['name'] for oper in opers]}")
         first_empty = self._is_first_slot_empty(context)
         for idx, oper in enumerate(opers):
             if _should_stop_ctx(context):
                 logger.info("检测到主动结束任务，终止自动编队")
-                return CustomAction.RunResult(success=False)
-            name = oper.get("name")
-            if not name:
-                continue
-            ok = self._find_and_click(
+                return False
+            logger.info(f"编队第 {idx + 1}/{len(opers)} 位: {oper['name']}")
+            if not self._find_and_click(
                 context, oper, need_check_first=(idx == 0 and not first_empty)
-            )
-            if not ok:
-                return CustomAction.RunResult(success=False)
+            ):
+                return False
 
-        return CustomAction.RunResult(success=True)
+        if _should_stop_ctx(context):
+            return False
+        AutoFormation._last_plan = plan
+        logger.info(f"自动编队完成，共处理 {len(opers)} 位密探")
+        return True
 
 
 @AgentServer.custom_action("DiscChecker")
