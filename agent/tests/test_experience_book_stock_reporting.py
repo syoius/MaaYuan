@@ -22,6 +22,8 @@ from custom.action.experience_book_stock_reporting import (  # noqa: E402
     has_confirmed_consumption,
     recognize_experience_book_counts,
 )
+from custom.action.inventory_reporting import read_upload_settings, report_device_scope  # noqa: E402
+from custom.action.maintenance_stock import ReportTarget, local_stock  # noqa: E402
 
 
 class _Job:
@@ -48,12 +50,13 @@ class _Controller:
         return _Job()
 
 
-def _context(controller):
+def _context(controller, token=""):
     nodes = {
         "在线上传认证": {
             "attach": {
                 "mode": "仅保存到本地",
                 "base_url": "https://example.test",
+                "token": token,
             }
         }
     }
@@ -149,6 +152,24 @@ class ExperienceBookStockReportingTests(unittest.TestCase):
             self.assertIn("兵书全卷 × 110", report)
             self.assertIn("六韬兵书 × 0", report)
             self.assertIn('"s":"listed"', report)
+
+    def test_maintenance_reads_post_upgrade_stock_for_matching_device_and_token(self):
+        context = _context(SimpleNamespace(uuid="game-device"), token="current-code")
+        settings = read_upload_settings(context)
+        counts = {"bingshucanjuan": 798, "bingshuquanjuan": 110, "liutaobingshu": 0}
+        names = {slot.item_id: slot.item_name for slot in EXPERIENCE_BOOK_SLOTS}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _save_and_upload_stock_snapshot(
+                context, {"inventory_report_path": str(root / "DailyRewards.txt")}, counts
+            )
+            account_report = settings.bound_directory(root) / "DailyRewards-A-acc_a.txt"
+            for token, expected in (("current-code", counts), ("other-code", {})):
+                with self.subTest(token=token):
+                    other = _context(context.tasker.controller, token=token)
+                    scope = report_device_scope(other, read_upload_settings(other))
+                    target = ReportTarget(account_report, "acc_a", scope)
+                    self.assertEqual(local_stock(root, settings, names, target).counts, expected)
 
     @patch("custom.action.experience_book_stock_reporting.time.sleep")
     @patch("custom.action.experience_book_stock_reporting._save_and_upload_stock_snapshot")

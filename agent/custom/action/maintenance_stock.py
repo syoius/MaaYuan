@@ -29,6 +29,7 @@ class Stock:
     counts: dict[str, int] = field(default_factory=dict)
     baselines: dict[str, datetime] = field(default_factory=dict)
     receipts: set[str] = field(default_factory=set)
+    user_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -168,14 +169,16 @@ def local_stock(
     if target.account:
         paths.update(
             p
-            for p in root.glob("*.txt")
+            for p in target.rewards.parent.glob("*.txt")
             if re.fullmatch(r"(?:StockReport|DailyRewards)(?:-.+)?", p.stem)
         )
     records = {}
     for path in sorted(paths):
         for row in report_records(path, names):
             if row.owner:
-                matches = row.owner == target.account
+                matches = (
+                    row.owner == target.account and path.parent == target.rewards.parent
+                )
             elif row.device_scope:
                 matches = (
                     row.device_scope == target.device_scope and path in scoped_paths
@@ -237,6 +240,8 @@ def cloud_stock(
     ):
         raise ValueError("YuanHub 返回的库存与连接码绑定账号不一致")
     row = rows[0]
+    if isinstance(row.get("user_id"), str) and row["user_id"]:
+        stock.user_id = row["user_id"]
     if not isinstance(row.get("entries"), dict):
         raise ValueError("YuanHub 缺少库存条目")
     full = timestamp(row["full_baseline_at"]) if row.get("full_baseline_at") else None
@@ -275,35 +280,44 @@ class SweepBatch:
     id: str
     started_at: str
     items: list[str]
-    count: int | None
-    upload_to: str | None = None
-    report_name: str | None = None
     cloud_baselines: dict[str, str] = field(default_factory=dict)
-    document: dict | None = None
-    received: bool = False
-    observed: dict[str, str] = field(default_factory=dict)
-    rejected: bool = False
-    settled_at: str | None = None
+    ended_at: str | None = None
+    confirmed: bool = False
 
 
 class SweepLedger:
     def __init__(self, directory: Path, key: str):
         self.directory = directory
-        self.path = directory / ("batches-" + self.digest(key) + ".json")
-        data = json.loads(self.path.read_text("utf-8")) if self.path.exists() else {}
-        self.batches = {
-            entry["id"]: SweepBatch(**entry) for entry in data.get("batches", [])
-        }
+        filename = self.digest(key) + ".json"
+        self.path = directory / ("checks-" + filename)
+        source = (
+            self.path if self.path.exists() else directory / ("batches-" + filename)
+        )
+        data = json.loads(source.read_text("utf-8")) if source.exists() else {}
+        self.batches = {}
+        for entry in data.get("batches", []):
+            if not entry.get("rejected"):
+                batch = SweepBatch(
+                    entry["id"],
+                    entry["started_at"],
+                    entry["items"],
+                    entry.get("cloud_baselines", {}),
+                    entry.get("ended_at") or entry.get("settled_at"),
+                    entry.get("confirmed", False),
+                )
+                self.batches[batch.id] = batch
         self.cloud_needs_snapshot = data.get("cloud_needs_snapshot", {})
         self.local_profile = data.get("local_profile", "legacy")
         self.local_since = data.get("local_since")
         self.local_bindings = data.get("local_bindings", {})
+        self.owners = data.get("owners", {})
 
     @staticmethod
     def digest(key: str) -> str:
         return hashlib.sha256(key.encode()).hexdigest()
 
     def save(self):
+        self.directory.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8") as stream:
             json.dump(
@@ -313,6 +327,7 @@ class SweepLedger:
                     "local_profile": self.local_profile,
                     "local_since": self.local_since,
                     "local_bindings": self.local_bindings,
+                    "owners": self.owners,
                 },
                 stream,
             )
@@ -329,7 +344,7 @@ class SweepLedger:
             for item, row in json.loads(path.read_text("utf-8")).items():
                 batch = self.batches.get(row["id"])
                 if batch is None:
-                    batch = SweepBatch(row["id"], row["time"], [], None)
+                    batch = SweepBatch(row["id"], row["time"], [])
                     self.batches[batch.id] = batch
                 if item not in batch.items:
                     batch.items.append(item)
@@ -337,61 +352,48 @@ class SweepLedger:
         if changed:
             self.save()
 
-    def observe(
-        self, stock: Stock, previous_cloud_counts: dict[str, int] | None = None
-    ):
-        changed = False
-        if previous_cloud_counts is not None:
-            for item, count in stock.counts.items():
-                if previous_cloud_counts.get(item) != count:
-                    self.cloud_needs_snapshot[item] = stock.baselines[item].isoformat()
-                    changed = True
-        for batch in self.batches.values():
-            if batch.rejected:
-                continue
-            for item in batch.items:
-                baseline = stock.baselines.get(item)
-                if baseline and item not in batch.observed:
-                    batch.observed[item] = baseline.isoformat()
-                    changed = True
-        if changed:
+    def observe(self, stock: Stock, previous_cloud_counts: dict[str, int]):
+        differences = {
+            item: stock.baselines[item].isoformat()
+            for item, count in stock.counts.items()
+            if previous_cloud_counts.get(item) != count
+        }
+        if differences:
+            self.cloud_needs_snapshot.update(differences)
             self.save()
 
-    def mask_unverified(self, stock: Stock, *, cloud: bool, same_scope: bool):
+    def mask_unverified(
+        self, stock: Stock, *, cloud: bool, trust_receipts: bool = False
+    ):
+        # Holding the run lock establishes an upper bound for an interrupted click.
+        pending = [b for b in self.batches.values() if not b.ended_at]
+        if pending:
+            cutoff = now().isoformat()
+            for batch in pending:
+                batch.ended_at = cutoff
+            self.save()
+
         if cloud:
             for item, observed in self.cloud_needs_snapshot.items():
                 baseline = stock.baselines.get(item)
                 if baseline and baseline < timestamp(observed):
                     stock.counts.pop(item, None)
         for batch in self.batches.values():
-            if batch.rejected:
-                continue
-            effective = timestamp(
-                batch.document["records"][0]["effective_at"]
-                if batch.document
-                else batch.started_at
+            effective = timestamp(batch.started_at)
+            effective = effective.replace(
+                microsecond=effective.microsecond // 1000 * 1000
             )
-            settlement = timestamp(batch.settled_at) if batch.settled_at else None
+            cutoff = timestamp(batch.ended_at)
             for item in batch.items:
                 baseline = stock.baselines.get(item)
-                if baseline is None:
+                if baseline is None or baseline > cutoff:
                     continue
-                observed = batch.observed.get(item)
-                if observed and baseline >= timestamp(observed):
-                    continue
-                if settlement and baseline > settlement:
-                    continue
-                if (
-                    not cloud
-                    and same_scope
-                    and batch.id in stock.receipts
-                    and baseline < effective
-                ):
+                if not cloud and batch.id in stock.receipts and baseline < effective:
                     continue
                 if (
                     cloud
-                    and same_scope
-                    and batch.received
+                    and trust_receipts
+                    and batch.confirmed
                     and batch.cloud_baselines.get(item) == baseline.isoformat()
                     and baseline < effective
                 ):

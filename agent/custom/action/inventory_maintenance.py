@@ -262,62 +262,6 @@ def affordable_count(child, wanted):
     raise RuntimeError("任务已停止")
 
 
-def sync_sweep_report(batch, ledger, path, settings):
-    result = upload_inventory_document(batch.document, settings)
-    received = result.success and result.received_records == 1
-    if received:
-        batch.received = True
-        ledger.save()
-    status = (
-        "自动上报成功"
-        if received
-        else "上报结果未确认"
-        if result.success
-        else "自动上报失败"
-    )
-    if path.is_file():
-        try:
-            update_upload_status(path, batch.id, f"{status}（{result.message}）")
-        except (OSError, ValueError) as exc:
-            logger.warning(f"【库存保持】无法更新本地上报状态。{exc}")
-    if received:
-        logger.info(f"【库存保持】YuanHub 已收录扫荡奖励（{result.message}）")
-    else:
-        permission_hint = (
-            "请检查连接码的「导入并更新库存」权限和绑定账号。"
-            if result.status_code == 403
-            else ""
-        )
-        logger.warning(
-            f"【库存保持】{status}（{result.message}），已保留本地报告。"
-            f"{permission_hint}{inventory_recovery_hint(result)}"
-        )
-
-
-def restore_reports(ledger, target, names):
-    batches = [
-        batch
-        for batch in ledger.batches.values()
-        if batch.document
-        and (target.account or batch.report_name == target.rewards.name)
-    ]
-    if not batches:
-        return
-    records = {row.id for row in report_records(target.rewards, names)}
-    for batch in batches:
-        if batch.id not in records:
-            status = (
-                "自动上报成功"
-                if batch.received
-                else "等待自动上报"
-                if batch.upload_to
-                else LOCAL_ONLY_MODE
-            )
-            append_inventory_report(
-                target.rewards, batch.document, status, device_scope=target.device_scope
-            )
-
-
 def submit(
     child, stage, count, stock, ledger, target, names, upload_settings, cloud_baselines
 ):
@@ -328,9 +272,6 @@ def submit(
         f"myshare:{batch_id}",
         started_at.isoformat(),
         list(gains),
-        count,
-        upload_to=upload_settings.base_url if upload_settings else None,
-        report_name=target.rewards.name,
         cloud_baselines={
             item: cloud_baselines[item].isoformat()
             for item in gains
@@ -356,17 +297,19 @@ def submit(
         )
         if end not in (ENERGY, QUOTA, SETTLED):
             raise RuntimeError(f"扫荡停止于 {end}")
-    except RuntimeError as exc:
+    except Exception as exc:
+        batch.ended_at = now().isoformat()
+        ledger.save()
         raise RuntimeError(
             f"本批设置 {count} 次，扫荡结算未确认，实际次数需用新库存核对"
         ) from exc
     if end in (ENERGY, QUOTA):
-        batch.rejected = True
+        del ledger.batches[batch.id]
         ledger.save()
         return end
     settled_at = now()
-    batch.settled_at = settled_at.isoformat()
-    batch.document = document(
+    batch.ended_at = settled_at.isoformat()
+    report = document(
         gains,
         names,
         stage.override[CONFIG]["attach"]["acquisition_channel"],
@@ -376,18 +319,32 @@ def submit(
         invocation_id=batch_id,
         exported_at=settled_at.isoformat(timespec="milliseconds"),
     )
-    ledger.save()
     status = "等待自动上报" if upload_settings else LOCAL_ONLY_MODE
     try:
         append_inventory_report(
-            target.rewards, batch.document, status, device_scope=target.device_scope
+            target.rewards, report, status, device_scope=target.device_scope
         )
-    except OSError as exc:
-        logger.warning(f"【库存保持】已保存结算，暂时无法生成 TXT 报告：{exc}")
+    finally:
+        ledger.save()
     for key, gain in gains.items():
         stock.counts[key] += gain
     if upload_settings:
-        sync_sweep_report(batch, ledger, target.rewards, upload_settings)
+        result = upload_inventory_document(report, upload_settings)
+        if result.success and result.received_records == 1:
+            status = "自动上报成功"
+            batch.confirmed = True
+            ledger.save()
+        else:
+            status = "上报结果未确认" if result.success else "自动上报失败"
+            logger.warning(
+                f"【库存保持】{status}（{result.message}），报告：{target.rewards}。{inventory_recovery_hint(result)}"
+            )
+        try:
+            update_upload_status(
+                target.rewards, batch.id, f"{status}（{result.message}）"
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning(f"【库存保持】无法更新本地上报状态：{exc}")
     return end
 
 
@@ -524,9 +481,8 @@ def execute(context, config, root=REPO_ROOT):
         account = None
         cloud = mode == "yuanhub"
         if settings.token:
-            binding_key = sha256(
-                f"{settings.base_url}\0{settings.token}".encode()
-            ).hexdigest()
+            bound_directory = settings.bound_directory(root)
+            binding_key = bound_directory.name
             binding = unassigned.local_bindings.get(binding_key)
             if not cloud and binding:
                 account = BoundAccount(**binding)
@@ -552,10 +508,10 @@ def execute(context, config, root=REPO_ROOT):
         if account:
             target = ReportTarget(
                 resolve_inventory_report_destination(
-                    None, bound_account_report_filename(account), root
+                    None, bound_account_report_filename(account), bound_directory
                 ),
                 account.id,
-                report_device_scope(context, settings.token),
+                report_device_scope(context, settings),
             )
         else:
             path = (
@@ -584,7 +540,6 @@ def execute(context, config, root=REPO_ROOT):
                 (f"unresolved:local_report:{settings.report_filename}", f"file:{alias}")
             )
         unassigned.import_legacy(legacy)
-        ledger = unassigned
         if account:
             verified = {"id": account.id, "name": account.name}
             if binding != verified or unassigned.local_profile != "scan_required":
@@ -594,22 +549,8 @@ def execute(context, config, root=REPO_ROOT):
                 unassigned.save()
             account_key = f"account:{settings.base_url}:{account.id}"
             locks.enter_context(maintenance_lock(directory, account_key))
-            ledger = SweepLedger(directory, account_key)
-            ledger.import_legacy({account.id})
 
         upload_settings = settings if cloud and account else None
-        if upload_settings:
-            for batch in ledger.batches.values():
-                if (
-                    batch.document
-                    and batch.upload_to == settings.base_url
-                    and not batch.received
-                ):
-                    sync_sweep_report(batch, ledger, target.rewards, upload_settings)
-        try:
-            restore_reports(ledger, target, names)
-        except (OSError, ValueError) as exc:
-            logger.warning(f"【库存保持】无法补齐 TXT 报告：{exc}")
 
         stock = Stock()
         stock_source = "YuanHub 云库存" if cloud else "本地库存报告"
@@ -655,9 +596,31 @@ def execute(context, config, root=REPO_ROOT):
         previous_cloud_counts = stock.counts.copy() if cloud else {}
         cloud_baselines = stock.baselines.copy() if cloud else {}
         previously_known = stock.counts.keys() & wanted.keys()
-        ledger.mask_unverified(stock, cloud=cloud, same_scope=True)
-        if ledger is not unassigned:
-            unassigned.mask_unverified(stock, cloud=cloud, same_scope=False)
+        ledger = unassigned
+        unassigned.mask_unverified(stock, cloud=cloud)
+        if account:
+            history = SweepLedger(directory, account_key)
+            history.import_legacy({account.id})
+            history.mask_unverified(stock, cloud=cloud)
+            if stock.user_id and history.owners.get(binding_key) != stock.user_id:
+                history.owners[binding_key] = stock.user_id
+                history.save()
+            owner = history.owners.get(binding_key)
+            verified_keys = {
+                key for key, user in history.owners.items() if user == owner
+            }
+            device_keys = {
+                key
+                for key, cached in unassigned.local_bindings.items()
+                if cached["id"] == account.id
+                and (not owner or key not in history.owners)
+            }
+            for key in (verified_keys | device_keys) - {binding_key}:
+                SweepLedger(directory / key, account_key).mask_unverified(
+                    stock, cloud=cloud, trust_receipts=key in verified_keys
+                )
+            ledger = SweepLedger(bound_directory, account_key)
+            ledger.mask_unverified(stock, cloud=cloud, trust_receipts=True)
         if unverified := previously_known - stock.counts.keys():
             items = "、".join(names[item] for item in sorted(unverified))
             logger.info(f"【库存保持】{items}的旧读数无法覆盖待核对结算，需要更新盘点")
@@ -674,10 +637,9 @@ def execute(context, config, root=REPO_ROOT):
                 )
                 stock.counts.update(scanned.counts)
                 stock.baselines.update(scanned.baselines)
-                ledger.observe(scanned, previous_cloud_counts if account else None)
-                if ledger is not unassigned:
-                    unassigned.observe(scanned)
-                elif not settings.token and unassigned.local_profile == "scan_required":
+                if account:
+                    ledger.observe(scanned, previous_cloud_counts)
+                if not settings.token and unassigned.local_profile == "scan_required":
                     unassigned.local_profile = "device_report"
                     unassigned.local_since = min(scanned.baselines.values()).isoformat()
                     unassigned.save()
