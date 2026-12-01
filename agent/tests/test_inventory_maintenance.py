@@ -366,6 +366,21 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.g.attempts, ["绝境历练", "aozhan.png"])
         self.assertEqual(self.g.submitted, [("历练-经验", 6)])
 
+    def test_partial_backpack_report_preserves_unlisted_inventory(self):
+        self.write(self.deficit())
+        self.write(
+            {"jinsishan": 1360}, at=(timestamp(DATE) + timedelta(seconds=1)).isoformat()
+        )
+        self.start()
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+
+    def test_partial_backpack_scan_preserves_known_inventory_for_other_goals(self):
+        self.write(self.deficit())
+        self.g.scan_counts = {"liutaobingshu": 239}
+        self.start(experience_target=2386300, scan_if_missing=True)
+        self.assertEqual(self.g.scans, ["tab3-1"])
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+
     def test_partial_data_with_and_without_scan(self):
         self.write(self.deficit())
         self.start(experience_target=2386300, earth_water_sets=1)
@@ -982,6 +997,35 @@ class MaintenanceTests(unittest.TestCase):
         self.start()
         self.assertEqual(self.g.scans, ["tab3-1"])
         self.assertIn("库存已达标", self.g.focus[-1])
+
+    def test_partial_scan_after_removing_code_does_not_reuse_previous_device_stock(
+        self,
+    ):
+        self.g.filename = ""
+        self.g.token = ""
+        self.g.scan_counts = self.wind
+        self.start(scan_if_missing=True)
+
+        account = SimpleNamespace(id="acc_a", name="A")
+        self.g.token = "account-code"
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(
+                task,
+                "cloud_stock",
+                return_value=Stock(
+                    self.wind.copy(), dict.fromkeys(self.wind, timestamp(DATE))
+                ),
+            ),
+        ):
+            self.start(stock_source="yuanhub")
+
+        self.g.token = ""
+        self.g.scan_counts = {"jinsishan": 1360}
+        self.start(scan_if_missing=True)
+        self.start()
+        self.assertEqual(self.g.submitted, [])
+        self.assertIn("库存未知", self.g.focus[-1])
 
     def test_pending_click_cannot_be_cleared_by_a_snapshot_before_settlement(self):
         account = SimpleNamespace(id="acc_a", name="A")

@@ -144,7 +144,12 @@ def report_records(path: Path, names: dict[str, str]):
 
 
 def local_stock(
-    root: Path, settings: UploadSettings, names: dict[str, str], target: ReportTarget
+    root: Path,
+    settings: UploadSettings,
+    names: dict[str, str],
+    target: ReportTarget,
+    *,
+    since: datetime | None = None,
 ) -> Stock:
     profile_paths = {target.rewards}
     if settings.report_filename:
@@ -177,7 +182,7 @@ def local_stock(
                 )
             else:
                 matches = target.account is None and path in profile_paths
-            if not matches:
+            if not matches or (since is not None and row.time < since):
                 continue
             prior = records.setdefault(row.id, row)
             if prior != row:
@@ -186,7 +191,7 @@ def local_stock(
     for row in sorted(records.values(), key=lambda r: (r.time, r.kind == "库存快照")):
         stock.receipts.add(row.id)
         if row.kind == "库存快照":
-            if row.scope == "full" or row.channel == "背包-道具":
+            if row.scope == "full":
                 stock.counts.clear()
                 stock.baselines.clear()
             values = dict.fromkeys(names, 0) if row.scope == "full" else {}
@@ -308,6 +313,7 @@ class SweepLedger:
         }
         self.cloud_needs_snapshot = data.get("cloud_needs_snapshot", {})
         self.local_profile = data.get("local_profile", "legacy")
+        self.local_since = data.get("local_since")
         self.local_bindings = data.get("local_bindings", {})
 
     @staticmethod
@@ -322,6 +328,7 @@ class SweepLedger:
                     "batches": [asdict(batch) for batch in self.batches.values()],
                     "cloud_needs_snapshot": self.cloud_needs_snapshot,
                     "local_profile": self.local_profile,
+                    "local_since": self.local_since,
                     "local_bindings": self.local_bindings,
                 },
                 stream,

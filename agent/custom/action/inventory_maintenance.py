@@ -44,6 +44,7 @@ from custom.action.maintenance_stock import (
     maintenance_lock,
     now,
     report_records,
+    timestamp,
 )
 from custom.action.maintenance_training import (
     BOOK_XP,
@@ -596,6 +597,7 @@ def execute(context, config, root=REPO_ROOT):
             if binding != verified or unassigned.local_profile != "scan_required":
                 unassigned.local_bindings[binding_key] = verified
                 unassigned.local_profile = "scan_required"
+                unassigned.local_since = None
                 unassigned.save()
             account_key = f"account:{settings.base_url}:{account.id}"
             locks.enter_context(maintenance_lock(directory, account_key))
@@ -622,6 +624,24 @@ def execute(context, config, root=REPO_ROOT):
             if cloud and account:
                 stock = cloud_stock(account.id, settings, wanted)
             elif not cloud and (account or allow_local_profile):
+                since = None
+                if not account and unassigned.local_profile == "device_report":
+                    if not unassigned.local_since:
+                        last_scan = max(
+                            (
+                                row.time
+                                for row in report_records(target.rewards, names)
+                                if row.kind == "库存快照" and row.channel == "背包-道具"
+                            ),
+                            default=None,
+                        )
+                        if last_scan is None:
+                            unassigned.local_profile = "scan_required"
+                            unassigned.save()
+                            raise ValueError("设备报告需要重新盘点")
+                        unassigned.local_since = last_scan.isoformat()
+                        unassigned.save()
+                    since = timestamp(unassigned.local_since)
                 stock = local_stock(
                     root,
                     settings
@@ -629,6 +649,7 @@ def execute(context, config, root=REPO_ROOT):
                     else replace(settings, report_filename=explicit_file),
                     wanted,
                     target,
+                    since=since,
                 )
         except HTTPError as exc:
             reason = (
@@ -639,7 +660,7 @@ def execute(context, config, root=REPO_ROOT):
             progress(context, f"读取库存失败：{exc}")
 
         previous_cloud_counts = stock.counts.copy() if cloud else {}
-        cloud_baselines = stock.baselines if cloud else {}
+        cloud_baselines = stock.baselines.copy() if cloud else {}
         previously_known = stock.counts.keys() & wanted.keys()
         ledger.mask_unverified(stock, cloud=cloud, same_scope=True)
         if ledger is not unassigned:
@@ -652,13 +673,20 @@ def execute(context, config, root=REPO_ROOT):
         ):
             logger.info(f"【库存保持】{stock_source}缺少可用读数，开始识别养成背包")
             try:
-                stock = scan_backpack(context, target, names)
-                stock_source = "本次养成背包盘点"
-                ledger.observe(stock, previous_cloud_counts if account else None)
+                scanned = scan_backpack(context, target, names)
+                stock_source = (
+                    f"本次养成背包盘点及{stock_source}"
+                    if stock.counts.keys() - scanned.counts.keys()
+                    else "本次养成背包盘点"
+                )
+                stock.counts.update(scanned.counts)
+                stock.baselines.update(scanned.baselines)
+                ledger.observe(scanned, previous_cloud_counts if account else None)
                 if ledger is not unassigned:
-                    unassigned.observe(stock)
+                    unassigned.observe(scanned)
                 elif not settings.token and unassigned.local_profile == "scan_required":
                     unassigned.local_profile = "device_report"
+                    unassigned.local_since = min(scanned.baselines.values()).isoformat()
                     unassigned.save()
             except Exception as exc:
                 progress(context, f"背包盘点失败：{exc}")
