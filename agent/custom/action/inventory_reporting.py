@@ -46,9 +46,12 @@ class UploadSettings:
     base_url: str
     report_filename: str | None = None
 
+    @property
+    def connection_key(self) -> str:
+        return sha256(f"{self.base_url}\0{self.token}".encode()).hexdigest()
+
     def bound_directory(self, root: Path) -> Path:
-        binding = sha256(f"{self.base_url}\0{self.token}".encode()).hexdigest()
-        return root / "data/inventory-maintenance" / binding
+        return root / "data/inventory-maintenance" / self.connection_key
 
 
 @dataclass(frozen=True)

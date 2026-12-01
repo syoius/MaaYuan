@@ -2532,6 +2532,10 @@ class PagedItemRecognition(CustomAction):
                 logger.info(f"【广陵库房】{bag_label}{status}，本次识别到 {recognized_count} 种，正在保存结果……")
             exported_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
             invocation_id = uuid.uuid4().hex
+            account_id = bound_account.id if bound_account else None
+            if snapshot_list is not None and upload_settings.mode == LOCAL_ONLY_MODE:
+                invocation_id = params.get("invocation_id") or invocation_id
+                account_id = params.get("local_account_id")
             document = build_exchange_document(
                 results,
                 invocation_id,
@@ -2540,7 +2544,7 @@ class PagedItemRecognition(CustomAction):
                 acquisition_channel,
                 record_type,
                 snapshot_scope,
-                bound_account.id if bound_account is not None else None,
+                account_id,
                 stamina_cost,
             )
             initial_status = (
