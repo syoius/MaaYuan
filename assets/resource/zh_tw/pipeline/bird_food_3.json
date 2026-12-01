@@ -291,7 +291,7 @@
   "执行传闻优先级选择": {
     "action": "Custom",
     "custom_action": "HisRumorsPriority",
-    "custom_action_param": {
+    "attach": {
       "priority_1": "袁基",
       "priority_2": "左慈",
       "priority_3": "刘辩",

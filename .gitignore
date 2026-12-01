@@ -464,6 +464,7 @@ config/maa_option.json
 config/pip_config.json
 config/yuanhub_connection.json
 assets/config/maa_pi_config.json
+assets/config/mse-*.json
 .nicegui/storage-general.json
 python
 /InventoryReport.txt
