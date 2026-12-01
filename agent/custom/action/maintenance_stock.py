@@ -298,12 +298,9 @@ class SweepJournal:
             if cloud and saved.get("cloud_synced"):
                 continue  # the cloud reading already accounts for the acknowledged batch
             if saved["confirmed"] and key in stock.counts:
-                current = stock.counts[key]
-                if current >= saved["after"]:
-                    continue
                 if (
                     baseline
-                    and current == saved["source_count"]
+                    and stock.counts[key] == saved["source_count"]
                     and baseline.isoformat() == saved["source_time"]
                 ):
                     stock.counts[key] = saved["after"]
