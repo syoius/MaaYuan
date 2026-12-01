@@ -49,7 +49,7 @@ jobs:
     runs-on: windows-latest
     strategy:
       matrix:
-        arch: [aarch64, x86_64]
+        arch: [x86_64]
       fail-fast: false
 
     steps:
@@ -72,7 +72,7 @@ jobs:
         uses: robinraju/release-downloader@v1
         with:
           repository: syoius/MFAAvalonia
-          fileName: "MFAAvalonia-*-win-${{ (matrix.arch == 'x86_64' && 'x64') || (matrix.arch == 'aarch64' && 'arm64') }}*"
+          fileName: "MFAAvalonia-*-win-x64*"
           latest: true
           out-file-path: "MFAAvalonia"
           extract: true
@@ -134,7 +134,7 @@ jobs:
     runs-on: macos-latest
     strategy:
       matrix:
-        arch: [aarch64, x86_64]
+        arch: [aarch64]
       fail-fast: false
 
     steps:
@@ -166,7 +166,7 @@ jobs:
         uses: robinraju/release-downloader@v1
         with:
           repository: syoius/MFAAvalonia
-          fileName: "MFAAvalonia-*-osx-${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}*"
+          fileName: "MFAAvalonia-*-osx-arm64*"
           latest: true
           out-file-path: "MFAAvalonia"
           extract: true

@@ -14,6 +14,8 @@ jobs:
         exclude:
           - os: win
             arch: aarch64
+          - os: macos
+            arch: x86_64
 
     steps:
       - uses: MirrorChyan/uploading-action@v1
