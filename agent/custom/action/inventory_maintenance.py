@@ -444,6 +444,21 @@ def train(context, goals, stock, source, journal, target, names, upload_settings
                 break
 
 
+def cloud_device_key(context, legacy_key):
+    try:
+        device_id = context.tasker.controller.uuid
+    except RuntimeError:
+        device_id = ""
+    # MaaFramework's ADB controller generates a random UUIDv4 if reading Android ID fails.
+    if not device_id or re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        device_id,
+        re.IGNORECASE,
+    ):
+        raise RuntimeError("无法读取稳定的设备标识，不能核对先前的扫荡记录")
+    return f"{legacy_key}:device:{sha256(device_id.encode()).hexdigest()}"
+
+
 def execute(context, config, root=REPO_ROOT):
     goals = load_goals(root, config)
     if not goals:
@@ -460,20 +475,32 @@ def execute(context, config, root=REPO_ROOT):
     directory = root / "data/inventory-maintenance"
     with ExitStack() as locks:
         target = None
-        profile = mode
+        profile_key = f"unresolved:{mode}"
         stock = Stock()
         try:
             settings = read_upload_settings(context)
         except (ValueError, RuntimeError) as exc:
             settings = None
             progress(context, f"读取库存配置失败：{exc}")
+        recovery_keys = set()
+        device_key = None
+        if mode == "yuanhub":
+            # Include journals written before missing-code runs were scoped by device.
+            recovery_keys.add(profile_key)
+            device_key = cloud_device_key(context, profile_key)
+            recovery_keys.add(device_key)
+            locks.enter_context(maintenance_lock(directory, device_key))
         if settings:
-            profile += ":" + (
+            profile_key += ":" + (
                 sha256(settings.token.encode()).hexdigest()
                 if mode == "yuanhub"
                 else (settings.report_filename or "")
             )
-        locks.enter_context(maintenance_lock(directory, "unresolved:" + profile))
+        elif device_key:
+            profile_key = device_key
+        if profile_key != device_key:
+            locks.enter_context(maintenance_lock(directory, profile_key))
+        recovery_keys.add(profile_key)
         if settings:
             try:
                 if mode == "yuanhub":
@@ -514,17 +541,18 @@ def execute(context, config, root=REPO_ROOT):
         # A scan can still settle this run when the source cannot identify an
         # account. Keep its receipts separate; on recovery require newer readings
         # for affected items instead of assigning rewards to an unverified owner.
-        unresolved = SweepJournal(directory, "unresolved:" + profile)
         if target is None:
             target = ReportTarget(
                 directory / "unassigned" / (uuid.uuid4().hex + ".txt"), None
             )
-            journal = unresolved
+            journal = SweepJournal(directory, profile_key)
         else:
-            for key, entry in unresolved.entries.items():
-                baseline = stock.baselines.get(key)
-                if not baseline or baseline <= timestamp(entry["time"]):
-                    stock.counts.pop(key, None)
+            for recovery_key in recovery_keys:
+                unresolved = SweepJournal(directory, recovery_key)
+                for key, entry in unresolved.entries.items():
+                    baseline = stock.baselines.get(key)
+                    if not baseline or baseline <= timestamp(entry["time"]):
+                        stock.counts.pop(key, None)
             journal = SweepJournal(directory, target.key)
         journal.reconcile(stock, cloud=mode == "yuanhub")
         stock_source = "本地库存报告" if mode == "local_report" else "YuanHub 云库存"
