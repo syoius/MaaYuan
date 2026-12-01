@@ -45,6 +45,14 @@ class XinzhiUpdateTest(unittest.TestCase):
             {"id": "char_001_old", "name": "旧密探"},
             {"id": "char_002_new", "name": "士䵋", "alt_name": "新密探"},
         ]})
+        self.catalog_bytes = self.operators.read_bytes()
+        self.operators.unlink()  # Neither builder may depend on the local catalog.
+        fetch_patch = patch.object(
+            updater.urllib_request, "urlopen",
+            side_effect=lambda *args, **kwargs: io.BytesIO(self.catalog_bytes),
+        )
+        self.fetch = fetch_patch.start()
+        self.addCleanup(fetch_patch.stop)
         items_dir = self.root / "items"
         item_file = items_dir / "testitem-bag.png"
         updater.write_png(item_file, rng.integers(0, 256, (58, 70, 3), dtype=np.uint8))
@@ -86,6 +94,9 @@ class XinzhiUpdateTest(unittest.TestCase):
 
     def test_success_preserves_old_entries_and_archives_exact_original(self):
         report = self.update()
+        self.fetch.assert_called_once()
+        self.assertEqual(updater.OPERATORS_URL, self.fetch.call_args.args[0].full_url)
+        self.assertEqual(30, self.fetch.call_args.kwargs["timeout"])
         self.assertEqual("complete", report["status"])
         self.assertEqual([], list(self.inputs.iterdir()))
         batch = next(self.archive.iterdir())
@@ -102,6 +113,26 @@ class XinzhiUpdateTest(unittest.TestCase):
         before = self.bag_output.read_bytes()
         self.assertEqual("empty", self.update()["status"])
         self.assertEqual(before, self.bag_output.read_bytes())
+        self.fetch.assert_called_once()
+
+    def test_remote_failure_preserves_inputs_and_indexes(self):
+        self.fetch.side_effect = OSError("offline")
+        with self.assertRaisesRegex(RuntimeError, "获取角色资料失败"):
+            self.update()
+        self.assert_unmodified()
+        self.assertFalse(self.archive.exists())
+        self.assertFalse((updater.ANALYTICS_DIR / ".xinzhi-update.lock").exists())
+
+    def test_invalid_remote_catalog_preserves_inputs_and_indexes(self):
+        for payload in ([], {}, {"OPERATORS": []}, {"OPERATORS": [None]},
+                        {"OPERATORS": [{"id": "../invalid", "name": "bad"}]},
+                        {"OPERATORS": [{"id": "same", "name": "a"}] * 2}):
+            with self.subTest(payload=payload):
+                self.catalog_bytes = json.dumps(payload).encode("utf-8")
+                with self.assertRaises(ValueError):
+                    self.update()
+                self.assert_unmodified()
+                self.assertFalse(self.archive.exists())
 
     def test_dry_run_performs_validation_without_mutation(self):
         self.assertEqual("validated", self.update(dry_run=True)["status"])

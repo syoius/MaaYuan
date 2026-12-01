@@ -68,13 +68,15 @@ def build_index(
     *,
     templates_dir: Path | None = None,
     output: Path | None = None,
+    operators_path: Path | None = None,
 ) -> tuple[Path, dict]:
     """Allow staged builds while retaining the manifest's published source paths."""
     manifest = load_manifest(manifest_path)
     source_templates_dir = _repo_path(manifest["agent_templates"], "agent_templates")
     if templates_dir is None:
         templates_dir = source_templates_dir
-    operators_path = _repo_path(manifest["operators"], "operators")
+    if operators_path is None:
+        operators_path = _repo_path(manifest["operators"], "operators")
     items_path = _repo_path(manifest["items"], "items")
     if output is None:
         output = _repo_path(manifest["output"], "output")

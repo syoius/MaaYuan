@@ -12,7 +12,7 @@
 python tools\analytics\update_xinzhi_indexes.py
 ```
 
-脚本会按 `agent/operators.json` 的角色名、`name_en`、`alt_name` 或完整 ID 匹配文件名。例如 `陈琳.png`、`char_130_chenlin.png` 均可；同名角色请使用 ID。新角色需要先登记到 `operators.json`，脚本不会自动修改角色资料。
+脚本每批从 https://api-hub.maayuan.com/open-api/operator/catalog 获取角色资料，按角色名、`name_en`、`alt_name` 或完整 ID 匹配文件名。例如 `陈琳.png`、`char_130_chenlin.png` 均可；同名角色请使用 ID。文件名匹配和两个索引构建共用本次获取的数据，不再依赖或修改本地 `agent/operators.json`。新角色需已登记在接口中；接口请求失败或资料无效时停止处理，保留原图和现有索引。
 
 - 支持 PNG、JPG/JPEG、BMP、WebP。输入应为独立正方形心纸图标，或已裁好的 `70×58` 模板；文件名可带 `-bag` 后缀。全屏背包截图请使用下文的提取工具。
 - 正方形图标复用 `crop_bag_icons.py` 的规则：缩放至 `108×108`，裁取 `[18,20,70,58]`，存为 `bag-templates/<角色ID>-bag.png`。

@@ -13,6 +13,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
+from urllib import request as urllib_request
 
 import numpy as np
 
@@ -25,6 +26,32 @@ ANALYTICS_DIR = Path(__file__).resolve().parent
 DEFAULT_INPUT = ANALYTICS_DIR / "xinzhi-update"
 DEFAULT_ARCHIVE = ANALYTICS_DIR / "xinzhi-archive"
 DEFAULT_BAG_OUTPUT = bag.REPO_ROOT / "agent" / "bag-agent-index.npz"
+OPERATORS_URL = "https://api-hub.maayuan.com/open-api/operator/catalog"
+
+
+def fetch_operator_catalog() -> dict:
+    request = urllib_request.Request(OPERATORS_URL, headers={"Accept": "application/json"})
+    try:
+        with urllib_request.urlopen(request, timeout=30) as response:
+            payload = json.load(response)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"获取角色资料失败: {OPERATORS_URL}: {exc}") from exc
+    operators = payload.get("OPERATORS") if isinstance(payload, dict) else None
+    if not isinstance(operators, list) or not operators:
+        raise ValueError("角色接口必须返回非空的 OPERATORS 列表")
+    seen: set[str] = set()
+    for operator in operators:
+        if not isinstance(operator, dict):
+            raise ValueError("角色接口包含无效记录")
+        operator_id = operator.get("id")
+        if not isinstance(operator_id, str) or not re.fullmatch(r"[A-Za-z0-9_]+", operator_id):
+            raise ValueError(f"角色接口包含无效 ID: {operator_id!r}")
+        if operator_id in seen:
+            raise ValueError(f"角色接口中 operator id 重复: {operator_id}")
+        seen.add(operator_id)
+        if not isinstance(operator.get("name"), str):
+            raise ValueError(f"角色接口包含无效角色名: {operator_id}")
+    return payload
 
 
 def write_report(path: Path, report: dict) -> None:
@@ -49,7 +76,7 @@ def resolve_operator(path: Path, operators: list[dict]) -> tuple[str, str]:
         ]
     if len(matches) != 1:
         raise ValueError(
-            f"{path.name}: 无法唯一匹配 operators.json（匹配 {len(matches)} 项），"
+            f"{path.name}: 无法唯一匹配接口角色资料（匹配 {len(matches)} 项），"
             "请使用准确的角色名或完整角色 ID 命名"
         )
     operator_id = str(matches[0]["id"])
@@ -134,7 +161,6 @@ def update_indexes(
     manifest_path, bag_output = manifest_path.resolve(), bag_output.resolve()
     manifest = dispatch.load_manifest(manifest_path)
     templates_dir = dispatch._repo_path(manifest["agent_templates"], "agent_templates")
-    operators_path = dispatch._repo_path(manifest["operators"], "operators")
     dispatch_output = dispatch._repo_path(manifest["output"], "output")
     # Keep cleanup strictly separate from templates, outputs, and the archive.
     for protected in (archive_dir, templates_dir, bag_output.parent, dispatch_output.parent):
@@ -142,9 +168,6 @@ def update_indexes(
             raise ValueError(f"输入目录与归档/输出目录不能重叠: {input_dir}, {protected}")
     if bag_output == dispatch_output:
         raise ValueError("背包索引与派遣索引不能使用同一个输出路径")
-    with operators_path.open(encoding="utf-8") as file:
-        operators = json.load(file)["OPERATORS"]
-    bag.load_operator_catalog(operators_path)  # Check duplicate catalog IDs early.
 
     # One update at a time, including runs with a different input directory.
     lock = ANALYTICS_DIR / ".xinzhi-update.lock"
@@ -159,6 +182,10 @@ def update_indexes(
             prefix=".xinzhi-stage-", dir=ANALYTICS_DIR
         ) as temporary:
             stage = Path(temporary)
+            catalog = fetch_operator_catalog()
+            operators = catalog["OPERATORS"]
+            operators_path = stage / "operators.json"
+            write_report(operators_path, catalog)
             staged_templates = stage / "templates"
             shutil.copytree(templates_dir, staged_templates)
             staged_archive = stage / "archive"
@@ -204,7 +231,10 @@ def update_indexes(
             staged_dispatch = stage / "dispatch-reward-index.npz"
             bag.build_index(staged_templates, staged_bag, operators_path, scales=(1.0,))
             bag_metadata = bag.verify_saved_index(staged_bag)
-            dispatch.build_index(manifest_path, templates_dir=staged_templates, output=staged_dispatch)
+            dispatch.build_index(
+                manifest_path, templates_dir=staged_templates, output=staged_dispatch,
+                operators_path=operators_path,
+            )
             dispatch_metadata = dispatch.verify_index(staged_dispatch)
             report = {
                 "status": "validated",
