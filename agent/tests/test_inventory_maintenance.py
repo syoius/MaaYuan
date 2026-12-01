@@ -45,6 +45,7 @@ class Game:
     def __init__(self, test):
         self.test = test
         self.tasker = SimpleNamespace(stopping=False, controller=self)
+        self.uuid = "game-device"
         self.max_count = 6
         self.quota = {}
         self.energy = 50
@@ -502,6 +503,140 @@ class MaintenanceTests(unittest.TestCase):
             self.start(stock_source="yuanhub")
         self.assertEqual(len(self.g.submitted), 1)
         self.assertFalse((self.root / "DailyRewards-A-acc_a.txt").exists())
+
+    def test_configuring_global_token_preserves_unassigned_sweeps(self):
+        self.g.token = ""
+        self.g.scan_counts = self.deficit()
+        self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+        self.upload.assert_not_called()
+
+        self.g.token = "new-token"
+        self.g.quota.clear()
+        account = SimpleNamespace(id="acc_a", name="A")
+        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(task, "cloud_stock", return_value=old),
+        ):
+            self.start(stock_source="yuanhub")
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+        self.assertIn("库存未知", self.g.focus[-1])
+        self.upload.assert_not_called()
+
+        fresh = Stock(
+            self.wind.copy(),
+            dict.fromkeys(self.wind, task.now() + timedelta(seconds=1)),
+        )
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(task, "cloud_stock", return_value=fresh),
+        ):
+            self.start(stock_source="yuanhub")
+        self.assertIn("库存已达标", self.g.focus[-1])
+
+    def test_configuring_token_still_checks_legacy_unassigned_journal(self):
+        self.g.token = ""
+        self.g.scan_counts = self.deficit()
+        with patch.object(task, "cloud_device_key", return_value="unresolved:yuanhub"):
+            self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+
+        self.g.token = "new-token"
+        self.g.quota.clear()
+        account = SimpleNamespace(id="acc_a", name="A")
+        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(task, "cloud_stock", return_value=old),
+        ):
+            self.start(stock_source="yuanhub")
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+        self.assertIn("库存未知", self.g.focus[-1])
+        self.upload.assert_not_called()
+
+    def test_missing_device_identifier_cannot_skip_earlier_sweeps(self):
+        self.g.token = ""
+        self.g.scan_counts = self.deficit()
+        self.start(stock_source="yuanhub", scan_if_missing=True)
+
+        self.g.token = "new-token"
+        self.g.quota.clear()
+        account = SimpleNamespace(id="acc_a", name="A")
+        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(task, "cloud_stock", return_value=old) as read_cloud,
+        ):
+            for device_id in ("", "123e4567-e89b-42d3-a456-426614174000"):
+                with self.subTest(device_id=device_id):
+                    self.g.uuid = device_id
+                    with self.assertRaisesRegex(RuntimeError, "设备标识"):
+                        self.start(stock_source="yuanhub")
+            read_cloud.assert_not_called()
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+        self.upload.assert_not_called()
+
+    def test_failed_token_lookup_does_not_invalidate_another_tokens_stock(self):
+        self.g.scan_counts = self.deficit()
+        with patch.object(
+            task, "get_bound_account", side_effect=RuntimeError("连接码查询失败")
+        ):
+            self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.upload.assert_not_called()
+
+        self.g.token = "other-token"
+        self.g.quota.clear()
+        account = SimpleNamespace(id="acc_b", name="B")
+        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(task, "cloud_stock", return_value=old),
+        ):
+            self.start(stock_source="yuanhub")
+        self.assertEqual(self.g.submitted, [("历练-风火", 3), ("历练-风火", 3)])
+        self.upload.assert_called_once()
+
+    def test_tokenless_sweep_does_not_invalidate_another_devices_stock(self):
+        self.g.token = ""
+        self.g.scan_counts = self.deficit()
+        self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.upload.assert_not_called()
+
+        self.g = Game(self)
+        self.g.uuid = "another-device"
+        account = SimpleNamespace(id="acc_b", name="B")
+        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(task, "cloud_stock", return_value=old),
+        ):
+            self.start(stock_source="yuanhub")
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+        self.upload.assert_called_once()
+
+    def test_setting_token_during_tokenless_scan_cannot_start_a_second_run(self):
+        self.g.token = ""
+        self.g.scan_counts = self.deficit()
+        scan_backpack = task.scan_backpack
+        account = SimpleNamespace(id="acc_a", name="A")
+        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
+
+        def scan_and_try_second_run(*args):
+            with (
+                patch.object(self.g, "token", "new-token"),
+                patch.object(task, "get_bound_account", return_value=account),
+                patch.object(task, "cloud_stock", return_value=old) as read_cloud,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "正在执行"):
+                    self.start(stock_source="yuanhub")
+                read_cloud.assert_not_called()
+            return scan_backpack(*args)
+
+        with patch.object(task, "scan_backpack", side_effect=scan_and_try_second_run):
+            self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+        self.upload.assert_not_called()
 
     def test_partial_cloud_changes_do_not_double_count_local_receipts(self):
         account = SimpleNamespace(id="acc_a", name="A")
