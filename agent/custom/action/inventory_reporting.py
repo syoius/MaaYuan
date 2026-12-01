@@ -46,6 +46,10 @@ class UploadSettings:
     base_url: str
     report_filename: str | None = None
 
+    def bound_directory(self, root: Path) -> Path:
+        binding = sha256(f"{self.base_url}\0{self.token}".encode()).hexdigest()
+        return root / "data/inventory-maintenance" / binding
+
 
 @dataclass(frozen=True)
 class BoundAccount:
@@ -369,7 +373,7 @@ def bound_account_report_filename(account: BoundAccount) -> str:
     return f"{safe_name}-{account.id}" if safe_name else account.id
 
 
-def report_device_scope(context: Any, token: str = "") -> str | None:
+def report_device_scope(context: Any, settings: UploadSettings | None = None) -> str | None:
     try:
         device_id = context.tasker.controller.uuid
     except (AttributeError, RuntimeError):
@@ -381,7 +385,7 @@ def report_device_scope(context: Any, token: str = "") -> str | None:
         re.IGNORECASE,
     ):
         return None
-    scope = f"{device_id}\0{token}" if token else device_id
+    scope = f"{device_id}\0{settings.base_url}\0{settings.token}" if settings and settings.token else device_id
     return sha256(scope.encode()).hexdigest()
 
 

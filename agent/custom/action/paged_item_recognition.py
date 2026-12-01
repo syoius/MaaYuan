@@ -1817,7 +1817,7 @@ def _resolve_inventory_report_context(
     report_path = resolve_inventory_report_destination(
         params.get("inventory_report_path"),
         filename_part,
-        REPO_ROOT,
+        upload_settings.bound_directory(REPO_ROOT) if bound_account else REPO_ROOT,
         filename_prefix=filename_prefix,
     )
     if account_error is not None:
@@ -2554,11 +2554,7 @@ class PagedItemRecognition(CustomAction):
                 inventory_report_path,
                 document,
                 initial_status,
-                device_scope=(
-                    report_device_scope(context, upload_settings.token)
-                    if bound_account is None
-                    else None
-                ),
+                device_scope=None if bound_account else report_device_scope(context, upload_settings),
             )
             record_ids = [record["record_id"] for record in document["records"]]
 

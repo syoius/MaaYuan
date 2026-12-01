@@ -161,11 +161,7 @@ def _save_and_upload(
         report_path,
         document,
         initial_status,
-        device_scope=(
-            report_device_scope(context, upload_settings.token)
-            if bound_account is None
-            else None
-        ),
+        device_scope=None if bound_account else report_device_scope(context, upload_settings),
     )
     if upload_settings.mode == LOCAL_ONLY_MODE:
         return report_path
