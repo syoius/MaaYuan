@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import codecs
 import json
+import os
 import re
 import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from fnmatch import fnmatch
+from hashlib import sha256
 from numbers import Integral
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,8 @@ TOKEN_STORE_PATH = Path(__file__).resolve().parents[3] / "config" / "yuanhub_con
 IMPORT_PATH = "/open-api/inventory/import"
 ACCOUNT_PATH = "/open-api/inventory/account"
 MACHINE_MARKER = "#@MaaYInventoryRefV2 "
+REPORT_START = "========== MaaYuan 库存记录 =========="
+REPORT_END = "========== 记录结束 =========="
 MAX_COUNT = 2_147_483_647
 ACCOUNT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _REPORT_LOCK = threading.Lock()
@@ -55,6 +60,7 @@ class UploadResult:
     success: bool
     status_code: int | None
     message: str
+    received_records: int = 0
 
 
 def inventory_recovery_hint(result: UploadResult) -> str:
@@ -188,7 +194,10 @@ def resolve_token(token: str) -> str:
 
 
 def read_upload_settings(
-    context: Any, token_required_hint: str = TOKEN_REQUIRED_HINT,
+    context: Any,
+    token_required_hint: str = TOKEN_REQUIRED_HINT,
+    *,
+    resolve_connection: bool = True,
 ) -> UploadSettings:
     try:
         node_data = context.get_node_data(AUTH_NODE_NAME)
@@ -207,7 +216,7 @@ def read_upload_settings(
             f"{AUTO_UPLOAD_MODE} 或 {LOCAL_ONLY_MODE}"
         )
     token = str(attach.get("token", "")).strip()
-    if mode == AUTO_UPLOAD_MODE:
+    if mode == AUTO_UPLOAD_MODE and resolve_connection:
         token = resolve_token(token)
         if not token:
             raise ValueError(token_required_hint)
@@ -360,6 +369,22 @@ def bound_account_report_filename(account: BoundAccount) -> str:
     return f"{safe_name}-{account.id}" if safe_name else account.id
 
 
+def report_device_scope(context: Any, token: str = "") -> str | None:
+    try:
+        device_id = context.tasker.controller.uuid
+    except (AttributeError, RuntimeError):
+        return None
+    # ADB substitutes a random UUIDv4 when Android ID is unavailable.
+    if not isinstance(device_id, str) or not device_id or re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        device_id,
+        re.IGNORECASE,
+    ):
+        return None
+    scope = f"{device_id}\0{token}" if token else device_id
+    return sha256(scope.encode()).hexdigest()
+
+
 def parse_record_options(params: dict) -> tuple[str, str | None]:
     record_type = str(params.get("record_type", "reward_delta")).strip()
     if record_type not in {"reward_delta", "stock_snapshot"}:
@@ -509,7 +534,51 @@ def build_exchange_document(
     return document
 
 
-def append_inventory_report(path: Path, document: dict, upload_status: str) -> None:
+@contextmanager
+def _locked_report(path: Path):
+    lock_path = path.with_name(f".{path.name}.lock")
+    with _REPORT_LOCK, lock_path.open("a+b") as lock:
+        if lock.tell() == 0:
+            lock.write(b"0")
+            lock.flush()
+        lock.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def _trim_incomplete_report_tail(file) -> None:
+    start = REPORT_START.encode("utf-8")
+    end = b"\n" + REPORT_END.encode("utf-8")
+    size = file.seek(0, os.SEEK_END)
+    if not size:
+        return
+    file.seek(max(0, size - len(end) - 8))
+    if file.read().rstrip(b"\r\n").endswith(end):
+        return
+    file.seek(0)
+    prefix = file.read(len(start) + len(codecs.BOM_UTF8))
+    header = prefix.removeprefix(codecs.BOM_UTF8)
+    if header.startswith(start) or start.startswith(header) or codecs.BOM_UTF8.startswith(prefix):
+        file.seek(0)
+        data = file.read()
+        footer = re.compile(re.escape(end) + rb"(?=\r?\n|$)")
+        last_end = 0
+        for match in footer.finditer(data):
+            last_end = match.end()
+        file.truncate(last_end)
+    file.seek(0, os.SEEK_END)
+
+
+def append_inventory_report(
+    path: Path, document: dict, upload_status: str, *, device_scope: str | None = None
+) -> None:
     records = document["records"]
     if not records:
         raise ValueError("库存交换文档不包含记录")
@@ -518,7 +587,7 @@ def append_inventory_report(path: Path, document: dict, upload_status: str) -> N
         "奖励增量" if first_record["record_type"] == "reward_delta" else "库存快照"
     )
     lines = [
-        "========== MaaYuan 库存记录 ==========",
+        REPORT_START,
         f"时间：{first_record['effective_at']}",
         f"渠道：{first_record['acquisition_channel']}",
         f"类型：{record_label}",
@@ -538,6 +607,8 @@ def append_inventory_report(path: Path, document: dict, upload_status: str) -> N
     reference = {"r": [record["record_id"] for record in records]}
     if "account_id" in first_record:
         reference["a"] = first_record["account_id"]
+    elif device_scope:
+        reference["d"] = device_scope
     if "snapshot_scope" in first_record:
         reference["s"] = first_record["snapshot_scope"]
     if "stamina_cost" in first_record:
@@ -548,17 +619,22 @@ def append_inventory_report(path: Path, document: dict, upload_status: str) -> N
             "",
             "以下内容供导入工具使用，无需修改：",
             f"{MACHINE_MARKER}{reference_json}",
-            "========== 记录结束 ==========",
+            REPORT_END,
             "",
         ]
     )
     payload = ("\n".join(lines) + "\n").encode("utf-8")
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _REPORT_LOCK:
-        with path.open("ab") as file:
+    with _locked_report(path):
+        with path.open("a+b") as file:
+            _trim_incomplete_report_tail(file)
             if file.tell() == 0:
                 file.write(codecs.BOM_UTF8)
+            else:
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) != b"\n":
+                    file.write(b"\n")
             file.write(payload)
 
 
@@ -567,7 +643,7 @@ def update_upload_status(path: Path, record_ids: str | list[str], status: str) -
     if not expected_ids:
         raise ValueError("更新上报状态时 record_ids 不能为空")
 
-    with _REPORT_LOCK:
+    with _locked_report(path):
         text = path.read_text(encoding="utf-8-sig")
         lines = text.splitlines()
         status_index: int | None = None
@@ -585,7 +661,7 @@ def update_upload_status(path: Path, record_ids: str | list[str], status: str) -
                 if lines[index].startswith("上报状态："):
                     status_index = index
                     break
-                if lines[index] == "========== MaaYuan 库存记录 ==========":
+                if lines[index] == REPORT_START:
                     break
             break
 
@@ -641,6 +717,7 @@ def upload_inventory_document(
                     success=True,
                     status_code=status_code,
                     message=_success_message(status_code, response_body),
+                    received_records=_received_records(response_body),
                 )
             message = f"HTTP {status_code}"
             if status_code >= 500 and attempt + 1 < max_attempts:
@@ -666,6 +743,19 @@ def upload_inventory_document(
 
 def _retry_wait(attempt: int) -> None:
     time.sleep(min(0.5 * (2**attempt), 2.0))
+
+
+def _received_records(response_body: str) -> int:
+    try:
+        payload = json.loads(response_body)
+        data = payload.get("data", payload)
+        accepted = data["accepted"]
+        duplicates = data["duplicates"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return 0
+    if type(accepted) is int and type(duplicates) is int and min(accepted, duplicates) >= 0:
+        return accepted + duplicates
+    return 0
 
 
 def _success_message(status_code: int, response_body: str) -> str:
