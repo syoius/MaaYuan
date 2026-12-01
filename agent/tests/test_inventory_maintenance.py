@@ -6,9 +6,7 @@ import sys
 import tempfile
 import unittest
 from datetime import timedelta
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -19,10 +17,12 @@ sys.path.insert(0, str(ROOT / "agent"))
 from custom.action import inventory_maintenance as task  # noqa: E402
 from custom.action.inventory_reporting import (  # noqa: E402
     AUTO_UPLOAD_MODE,
+    BoundAccount,
     LOCAL_ONLY_MODE,
     UploadResult,
     UploadSettings,
     append_inventory_report,
+    get_bound_account,
     upload_inventory_document,
 )
 from custom.action.maintenance_stock import (  # noqa: E402
@@ -181,6 +181,26 @@ class MaintenanceTests(unittest.TestCase):
         self.goal = load_goals(self.root, BASE)[0]
         self.wind = dict(self.goal.targets)
         self.g = Game(self)
+        account = patch.object(
+            task, "get_bound_account", return_value=BoundAccount("acc_a", "A")
+        )
+        self.account = account.start()
+        self.addCleanup(account.stop)
+        self.cloud_counts = {}
+        self.cloud_baselines = {}
+        cloud = patch.object(
+            task,
+            "cloud_stock",
+            side_effect=lambda *_: Stock(
+                self.cloud_counts.copy(),
+                {
+                    **dict.fromkeys(self.cloud_counts, timestamp(DATE)),
+                    **self.cloud_baselines,
+                },
+            ),
+        )
+        self.read_cloud = cloud.start()
+        self.addCleanup(cloud.stop)
         upload = patch.object(
             task,
             "upload_inventory_document",
@@ -189,12 +209,21 @@ class MaintenanceTests(unittest.TestCase):
         self.upload = upload.start()
         self.addCleanup(upload.stop)
 
-    def write(self, counts, path="StockReport-fixture.txt", owner=None, at=DATE):
+    def write(
+        self,
+        counts,
+        path="StockReport-fixture.txt",
+        owner=None,
+        at=DATE,
+        *,
+        device_scope=None,
+    ):
         doc = task.document(
             counts, self.names, "背包-道具", "stock_snapshot", owner, at, "listed"
         )
-        append_inventory_report(self.root / path, doc, LOCAL_ONLY_MODE)
-        return doc
+        append_inventory_report(
+            self.root / path, doc, LOCAL_ONLY_MODE, device_scope=device_scope
+        )
 
     def start(self, **config):
         options = {**BASE, **config}
@@ -431,12 +460,8 @@ class MaintenanceTests(unittest.TestCase):
         self.start()
         self.assertFalse(self.g.attempts)
         self.g.token = "code-for-b"
-        with patch.object(
-            task,
-            "get_bound_account",
-            return_value=SimpleNamespace(id="acc_b", name="B"),
-        ):
-            self.start()
+        self.account.return_value = BoundAccount("acc_b", "B")
+        self.start()
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
         self.assertTrue((self.root / "DailyRewards-B-acc_b.txt").exists())
         self.assertFalse((self.root / "DailyRewards-A-acc_a.txt").exists())
@@ -447,30 +472,18 @@ class MaintenanceTests(unittest.TestCase):
         self.write(self.deficit(), "StockReport-A.txt", "acc_a")
         self.g.token = "code-for-b"
         self.g.scan_counts = self.wind
-        with patch.object(
-            task,
-            "get_bound_account",
-            return_value=SimpleNamespace(id="acc_b", name="B"),
-        ):
-            self.start(scan_if_missing=True)
+        self.account.return_value = BoundAccount("acc_b", "B")
+        self.start(scan_if_missing=True)
         self.assertEqual(self.g.scans, ["tab3-1"])
         self.assertEqual(self.g.submitted, [])
         self.assertFalse((self.root / "DailyRewards-A-acc_a.txt").exists())
 
     def test_default_local_source_uses_standalone_scan_only_on_its_device(self):
         self.g.filename = ""
-        path = self.root / "StockReport.txt"
-        report = task.document(
+        self.write(
             self.deficit(),
-            self.names,
-            "背包-道具",
-            "stock_snapshot",
-            None,
-            DATE,
-            "listed",
-        )
-        append_inventory_report(
-            path, report, LOCAL_ONLY_MODE, device_scope=task.report_device_scope(self.g)
+            "StockReport.txt",
+            device_scope=task.report_device_scope(self.g),
         )
         self.g.uuid = "unrelated-device"
         self.start()
@@ -489,15 +502,7 @@ class MaintenanceTests(unittest.TestCase):
             ("StockReport.txt", self.wind),
             ("StockReport-alt.txt", self.deficit()),
         ):
-            report = task.document(
-                counts, self.names, "背包-道具", "stock_snapshot", None, DATE, "listed"
-            )
-            append_inventory_report(
-                self.root / filename,
-                report,
-                LOCAL_ONLY_MODE,
-                device_scope=task.report_device_scope(self.g),
-            )
+            self.write(counts, filename, device_scope=task.report_device_scope(self.g))
         self.start()
         self.assertIn("库存已达标", self.g.focus[-1])
         self.assertEqual(self.g.submitted, [])
@@ -509,51 +514,30 @@ class MaintenanceTests(unittest.TestCase):
     def test_known_account_reads_local_scan_from_its_own_configured_code(self):
         self.g.filename = ""
         self.g.token = "current-code"
-        path = self.root / "StockReport.txt"
-        account = SimpleNamespace(id="acc_b", name="B")
-
-        def write_for_code(token):
-            report = task.document(
+        self.account.return_value = BoundAccount("acc_b", "B")
+        for token, expected in (("old-code", []), ("current-code", [("历练-风火", 3)])):
+            self.write(
                 self.deficit(),
-                self.names,
-                "背包-道具",
-                "stock_snapshot",
-                None,
-                DATE,
-                "listed",
-            )
-            append_inventory_report(
-                path,
-                report,
-                LOCAL_ONLY_MODE,
+                "StockReport.txt",
                 device_scope=task.report_device_scope(self.g, token),
             )
-
-        with patch.object(task, "get_bound_account", return_value=account):
-            write_for_code("old-code")
             self.start()
-            self.assertEqual(self.g.submitted, [])
-            write_for_code("current-code")
-            self.start()
-            self.start()
+            self.assertEqual(self.g.submitted, expected)
+        self.start()
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
         self.upload.assert_not_called()
 
     def test_same_verified_code_can_read_local_stock_offline(self):
         self.g.token = "current-code"
         self.write(self.wind, "StockReport-A.txt", "acc_a")
-        account = SimpleNamespace(id="acc_a", name="A")
-        with patch.object(task, "get_bound_account", return_value=account):
-            self.start()
-        with patch.object(task, "get_bound_account") as resolve:
-            self.start()
-            resolve.assert_not_called()
+        self.start()
+        self.account.reset_mock()
+        self.start()
+        self.account.assert_not_called()
         self.assertIn("库存已达标", self.g.focus[-1])
         self.g.token = "changed-code"
-        with patch.object(
-            task, "get_bound_account", side_effect=RuntimeError("offline")
-        ):
-            self.start()
+        self.account.side_effect = RuntimeError("offline")
+        self.start()
         self.assertIn("库存未知", self.g.focus[-1])
 
     def test_cloud_api_scope_and_baselines(self):
@@ -588,49 +572,33 @@ class MaintenanceTests(unittest.TestCase):
                 cloud_stock("acc_b", AUTH, names)
 
     def test_read_only_cloud_replay_and_permission_denied_fallback(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = self.deficit()
+        self.cloud_counts = self.deficit()
+        self.start(stock_source="yuanhub")
+        self.start(stock_source="yuanhub")
+        self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+        self.assertEqual(self.upload.call_count, 2)
+        report = self.root / "DailyRewards-A-acc_a.txt"
+        self.assertIn("自动上报失败（HTTP 403）", report.read_text("utf-8-sig"))
 
-        def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, timestamp(DATE)))
-
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
-            self.start(stock_source="yuanhub")
-            self.start(stock_source="yuanhub")
-            self.assertEqual(self.g.submitted, [("历练-风火", 3)])
-            self.assertEqual(self.upload.call_count, 2)
-            report = self.root / "DailyRewards-A-acc_a.txt"
-            self.assertIn("自动上报失败（HTTP 403）", report.read_text("utf-8-sig"))
-        denied = HTTPError("http://example.test", 403, "Forbidden", {}, None)
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=denied),
-        ):
-            self.start(stock_source="yuanhub")
-            self.assertFalse(self.g.scans)
-            self.g.scan_counts = self.wind
-            self.start(stock_source="yuanhub", scan_if_missing=True)
-            self.assertEqual(self.g.scans, ["tab3-1"])
+        self.read_cloud.side_effect = HTTPError(
+            "http://example.test", 403, "Forbidden", {}, None
+        )
+        self.start(stock_source="yuanhub")
+        self.assertFalse(self.g.scans)
+        self.g.scan_counts = self.wind
+        self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.assertEqual(self.g.scans, ["tab3-1"])
         self.assertEqual(len(self.g.submitted), 1)
 
     def test_account_lookup_recovers_after_unassigned_scan_and_sweep(self):
         self.g.scan_counts = self.deficit()
-        with patch.object(
-            task, "get_bound_account", side_effect=RuntimeError("连接码查询失败")
-        ):
-            self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.account.side_effect = RuntimeError("连接码查询失败")
+        self.start(stock_source="yuanhub", scan_if_missing=True)
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
         self.upload.assert_not_called()
-        account = SimpleNamespace(id="acc_a", name="A")
-        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=old),
-        ):
-            self.start(stock_source="yuanhub")
+        self.account.side_effect = None
+        self.cloud_counts = self.deficit()
+        self.start(stock_source="yuanhub")
         self.assertEqual(len(self.g.submitted), 1)
         self.assertFalse((self.root / "DailyRewards-A-acc_a.txt").exists())
 
@@ -643,26 +611,17 @@ class MaintenanceTests(unittest.TestCase):
 
         self.g.token = "new-token"
         self.g.quota.clear()
-        account = SimpleNamespace(id="acc_a", name="A")
-        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=old),
-        ):
-            self.start(stock_source="yuanhub")
+        self.cloud_counts = self.deficit()
+        self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
         self.assertIn("库存未知", self.g.focus[-1])
         self.upload.assert_not_called()
 
-        fresh = Stock(
-            self.wind.copy(),
-            dict.fromkeys(self.wind, task.now() + timedelta(seconds=1)),
+        self.cloud_counts = self.wind
+        self.cloud_baselines = dict.fromkeys(
+            self.wind, task.now() + timedelta(seconds=1)
         )
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=fresh),
-        ):
-            self.start(stock_source="yuanhub")
+        self.start(stock_source="yuanhub")
         self.assertIn("库存已达标", self.g.focus[-1])
 
     def test_configuring_token_still_checks_legacy_unassigned_journal(self):
@@ -684,13 +643,8 @@ class MaintenanceTests(unittest.TestCase):
 
         self.g.token = "new-token"
         self.g.quota.clear()
-        account = SimpleNamespace(id="acc_a", name="A")
-        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=old),
-        ):
-            self.start(stock_source="yuanhub")
+        self.cloud_counts = self.deficit()
+        self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [])
         self.assertIn("库存未知", self.g.focus[-1])
         self.upload.assert_not_called()
@@ -702,39 +656,31 @@ class MaintenanceTests(unittest.TestCase):
 
         self.g.token = "new-token"
         self.g.quota.clear()
-        account = SimpleNamespace(id="acc_a", name="A")
-        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=old) as read_cloud,
-        ):
-            for device_id in ("", "123e4567-e89b-42d3-a456-426614174000"):
-                with self.subTest(device_id=device_id):
-                    self.g.uuid = device_id
-                    with self.assertRaisesRegex(RuntimeError, "设备标识"):
-                        self.start(stock_source="yuanhub")
-            read_cloud.assert_not_called()
+        self.cloud_counts = self.deficit()
+        for device_id in ("", "123e4567-e89b-42d3-a456-426614174000"):
+            with (
+                self.subTest(device_id=device_id),
+                self.assertRaisesRegex(RuntimeError, "设备标识"),
+            ):
+                self.g.uuid = device_id
+                self.start(stock_source="yuanhub")
+        self.read_cloud.assert_not_called()
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
         self.upload.assert_not_called()
 
     def test_failed_token_lookup_does_not_invalidate_another_devices_stock(self):
         self.g.scan_counts = self.deficit()
-        with patch.object(
-            task, "get_bound_account", side_effect=RuntimeError("连接码查询失败")
-        ):
-            self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.account.side_effect = RuntimeError("连接码查询失败")
+        self.start(stock_source="yuanhub", scan_if_missing=True)
         self.upload.assert_not_called()
 
         self.g.token = "other-token"
         self.g.uuid = "another-device"
         self.g.quota.clear()
-        account = SimpleNamespace(id="acc_b", name="B")
-        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=old),
-        ):
-            self.start(stock_source="yuanhub")
+        self.account.side_effect = None
+        self.account.return_value = BoundAccount("acc_b", "B")
+        self.cloud_counts = self.deficit()
+        self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [("历练-风火", 3), ("历练-风火", 3)])
         self.assertEqual(self.upload.call_count, 1)
 
@@ -746,13 +692,9 @@ class MaintenanceTests(unittest.TestCase):
 
         self.g = Game(self)
         self.g.uuid = "another-device"
-        account = SimpleNamespace(id="acc_b", name="B")
-        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=old),
-        ):
-            self.start(stock_source="yuanhub")
+        self.account.return_value = BoundAccount("acc_b", "B")
+        self.cloud_counts = self.deficit()
+        self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
         self.upload.assert_called_once()
 
@@ -760,18 +702,15 @@ class MaintenanceTests(unittest.TestCase):
         self.g.token = ""
         self.g.scan_counts = self.deficit()
         scan_backpack = task.scan_backpack
-        account = SimpleNamespace(id="acc_a", name="A")
-        old = Stock(self.deficit(), dict.fromkeys(self.wind, timestamp(DATE)))
+        self.cloud_counts = self.deficit()
 
         def scan_and_try_second_run(*args):
             with (
                 patch.object(self.g, "token", "new-token"),
-                patch.object(task, "get_bound_account", return_value=account),
-                patch.object(task, "cloud_stock", return_value=old) as read_cloud,
+                self.assertRaisesRegex(RuntimeError, "正在执行"),
             ):
-                with self.assertRaisesRegex(RuntimeError, "正在执行"):
-                    self.start(stock_source="yuanhub")
-                read_cloud.assert_not_called()
+                self.start(stock_source="yuanhub")
+            self.read_cloud.assert_not_called()
             return scan_backpack(*args)
 
         with patch.object(task, "scan_backpack", side_effect=scan_and_try_second_run):
@@ -780,117 +719,75 @@ class MaintenanceTests(unittest.TestCase):
         self.upload.assert_not_called()
 
     def test_partial_cloud_changes_do_not_double_count_local_receipts(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = self.deficit()
-        baseline = timestamp(DATE)
-
-        def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, baseline))
-
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
-            self.start(stock_source="yuanhub")
-            values["cuishan"] += 7
-            self.start(stock_source="yuanhub")
-            self.assertTrue(any("库存未知" in msg for msg in self.g.focus))
-            values["cuishan"] += 113
-            values["jinsishan"] += 90
-            self.start(stock_source="yuanhub")
-            self.assertIn("库存未知", self.g.focus[-1])
-            baseline = task.now() + timedelta(seconds=1)
-            self.start(stock_source="yuanhub")
-            self.assertIn("已达标", self.g.focus[-1])
+        self.cloud_counts = self.deficit()
+        self.start(stock_source="yuanhub")
+        self.cloud_counts["cuishan"] += 7
+        self.start(stock_source="yuanhub")
+        self.assertIn("库存未知", self.g.focus[-1])
+        self.cloud_counts["cuishan"] += 113
+        self.cloud_counts["jinsishan"] += 90
+        self.start(stock_source="yuanhub")
+        self.assertIn("库存未知", self.g.focus[-1])
+        self.cloud_baselines = dict.fromkeys(
+            self.cloud_counts, task.now() + timedelta(seconds=1)
+        )
+        self.start(stock_source="yuanhub")
+        self.assertIn("已达标", self.g.focus[-1])
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
 
     def test_independent_cloud_rewards_do_not_confirm_an_unsynced_batch(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = {**self.wind, "cuishan": 300}
-
-        def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, timestamp(DATE)))
-
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
-            self.start(stock_source="yuanhub")
-            self.assertEqual(self.g.submitted, [("历练-风火", 6)])
-            values["cuishan"] += 240
-            self.g.quota.clear()
-            self.start(stock_source="yuanhub")
+        self.cloud_counts = {**self.wind, "cuishan": 300}
+        self.start(stock_source="yuanhub")
+        self.assertEqual(self.g.submitted, [("历练-风火", 6)])
+        self.cloud_counts["cuishan"] += 240
+        self.g.quota.clear()
+        self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [("历练-风火", 6)])
         self.assertEqual(self.upload.call_count, 2)
 
     def test_successful_cloud_upload_does_not_mask_later_stock_decrease(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = self.deficit()
-
-        def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, timestamp(DATE)))
-
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
-            self.upload.return_value = UploadResult(
-                True, 200, "accepted=1", received_records=1
-            )
-            self.start(stock_source="yuanhub")
-            # The next cloud reading equals the old count after the user spends
-            # the uploaded rewards. It must not receive the same batch again.
-            self.g.quota.clear()
-            self.start(stock_source="yuanhub")
+        self.cloud_counts = self.deficit()
+        self.upload.return_value = UploadResult(
+            True, 200, "accepted=1", received_records=1
+        )
+        self.start(stock_source="yuanhub")
+        # Spending the rewards returns the next cloud reading to the original count.
+        self.g.quota.clear()
+        self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [("历练-风火", 3), ("历练-风火", 3)])
 
     def test_unconfirmed_cloud_settlement_does_not_upload(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = self.deficit()
-        stock = Stock(values, dict.fromkeys(values, timestamp(DATE)))
+        self.cloud_counts = self.deficit()
         self.g.fail_after_submit = True
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", return_value=stock),
-            self.assertRaisesRegex(RuntimeError, "扫荡结算未确认"),
-        ):
+        with self.assertRaisesRegex(RuntimeError, "扫荡结算未确认"):
             self.start(stock_source="yuanhub")
         self.upload.assert_not_called()
         self.assertFalse((self.root / "DailyRewards-A-acc_a.txt").exists())
 
     def test_recovery_scan_does_not_make_older_cloud_snapshot_cover_unknown_click(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = {**self.wind, "cuishan": 300}
-        baselines = dict.fromkeys(values, timestamp(DATE))
-
-        def current(*_):
-            return Stock(values.copy(), baselines.copy())
+        self.cloud_counts = {**self.wind, "cuishan": 300}
 
         def upload(report, _settings):
             for item in report["records"][0]["entries"]:
-                values[item["id"]] += item["count"]
+                self.cloud_counts[item["id"]] += item["count"]
             return UploadResult(True, 200, "accepted=1", received_records=1)
 
         self.g.fail_after_submit = True
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
-            with self.assertRaisesRegex(RuntimeError, "扫荡结算未确认"):
-                self.start(stock_source="yuanhub")
-
-            self.g.fail_after_submit = False
-            self.g.scan_counts = values.copy()
-            self.g.quota.clear()
-            self.upload.side_effect = upload
-            self.start(stock_source="yuanhub", scan_if_missing=True)
-            self.assertEqual(values["cuishan"], 540)
-
-            self.g.quota.clear()
+        with self.assertRaisesRegex(RuntimeError, "扫荡结算未确认"):
             self.start(stock_source="yuanhub")
-            self.assertIn("库存未知", self.g.focus[-1])
-            self.g.scan_counts = values.copy()
-            self.start(stock_source="yuanhub", scan_if_missing=True)
+
+        self.g.fail_after_submit = False
+        self.g.scan_counts = self.cloud_counts.copy()
+        self.g.quota.clear()
+        self.upload.side_effect = upload
+        self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.assertEqual(self.cloud_counts["cuishan"], 540)
+
+        self.g.quota.clear()
+        self.start(stock_source="yuanhub")
+        self.assertIn("库存未知", self.g.focus[-1])
+        self.g.scan_counts = self.cloud_counts.copy()
+        self.start(stock_source="yuanhub", scan_if_missing=True)
 
         self.assertEqual(self.g.scans, ["tab3-1", "tab3-1"])
         self.assertEqual(
@@ -901,12 +798,11 @@ class MaintenanceTests(unittest.TestCase):
     def test_retry_preserves_all_batches_but_cloud_stays_unknown_after_conflicting_scan(
         self,
     ):
-        account = SimpleNamespace(id="acc_a", name="A")
         other_item = next(
             key for key in self.wind if key not in ("cuishan", "jinsishan")
         )
-        values = {**self.wind, "cuishan": 300}
-        del values[other_item]
+        self.cloud_counts = {**self.wind, "cuishan": 300}
+        del self.cloud_counts[other_item]
         self.g.scan_counts = {
             **self.wind,
             "cuishan": 180,
@@ -914,29 +810,22 @@ class MaintenanceTests(unittest.TestCase):
         }
         self.g.max_count = 3
 
-        def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, timestamp(DATE)))
-
         def upload(report, _settings):
             if self.upload.call_count == 1:
                 return UploadResult(False, 403, "HTTP 403")
             for item in report["records"][0]["entries"]:
-                values[item["id"]] += item["count"]
+                self.cloud_counts[item["id"]] += item["count"]
             return UploadResult(True, 200, "accepted=1", received_records=1)
 
         self.upload.side_effect = upload
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
-            self.start(stock_source="yuanhub", scan_if_missing=True)
-            self.assertEqual(values["cuishan"], 420)
-            self.assertEqual(self.upload.call_count, 2)
-            values[other_item] = self.wind[other_item]
-            self.g.quota.clear()
-            self.start(stock_source="yuanhub")
+        self.start(stock_source="yuanhub", scan_if_missing=True)
+        self.assertEqual(self.cloud_counts["cuishan"], 420)
+        self.assertEqual(self.upload.call_count, 2)
+        self.cloud_counts[other_item] = self.wind[other_item]
+        self.g.quota.clear()
+        self.start(stock_source="yuanhub")
 
-        self.assertEqual(values["cuishan"], 540)
+        self.assertEqual(self.cloud_counts["cuishan"], 540)
         uploaded = [call.args[0] for call in self.upload.call_args_list]
         self.assertEqual(len(uploaded), 3)
         self.assertEqual(uploaded[0], uploaded[2])
@@ -951,41 +840,25 @@ class MaintenanceTests(unittest.TestCase):
             with self.subTest(bound=bound):
                 self.g = Game(self)
                 self.g.uuid = f"device-{bound}"
-                account = SimpleNamespace(id=f"acc_{bound}", name="A")
-                values = self.deficit()
-                self.write(values, owner=account.id if bound else None)
+                self.account.return_value = BoundAccount(f"acc_{bound}", "A")
+                self.cloud_counts = self.deficit()
+                self.write(
+                    self.cloud_counts,
+                    owner=self.account.return_value.id if bound else None,
+                )
                 self.g.token = "account-code" if bound else ""
-                with (
-                    patch.object(task, "get_bound_account", return_value=account),
-                    patch.object(
-                        task,
-                        "cloud_stock",
-                        return_value=Stock(
-                            values, dict.fromkeys(values, timestamp(DATE))
-                        ),
-                    ),
-                ):
-                    self.start()
-                    self.g.token = "account-code"
-                    self.g.quota.clear()
-                    self.start(stock_source="yuanhub")
+                self.start()
+                self.g.token = "account-code"
+                self.g.quota.clear()
+                self.start(stock_source="yuanhub")
                 self.assertEqual(self.g.submitted, [("历练-风火", 3)])
                 self.assertIn("库存未知", self.g.focus[-1])
                 self.upload.assert_not_called()
 
     def test_removing_code_cannot_reuse_older_unbound_report(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = self.deficit()
-        self.write(values)
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(
-                task,
-                "cloud_stock",
-                return_value=Stock(values, dict.fromkeys(values, timestamp(DATE))),
-            ),
-        ):
-            self.start(stock_source="yuanhub")
+        self.cloud_counts = self.deficit()
+        self.write(self.cloud_counts)
+        self.start(stock_source="yuanhub")
         self.g.token = ""
         self.g.quota.clear()
         self.start()
@@ -1006,19 +879,9 @@ class MaintenanceTests(unittest.TestCase):
         self.g.scan_counts = self.wind
         self.start(scan_if_missing=True)
 
-        account = SimpleNamespace(id="acc_a", name="A")
         self.g.token = "account-code"
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(
-                task,
-                "cloud_stock",
-                return_value=Stock(
-                    self.wind.copy(), dict.fromkeys(self.wind, timestamp(DATE))
-                ),
-            ),
-        ):
-            self.start(stock_source="yuanhub")
+        self.cloud_counts = self.wind
+        self.start(stock_source="yuanhub")
 
         self.g.token = ""
         self.g.scan_counts = {"jinsishan": 1360}
@@ -1028,26 +891,16 @@ class MaintenanceTests(unittest.TestCase):
         self.assertIn("库存未知", self.g.focus[-1])
 
     def test_pending_click_cannot_be_cleared_by_a_snapshot_before_settlement(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        baseline = timestamp(DATE)
+        self.cloud_counts = self.deficit()
         run_task = self.g.run_task
 
         def snapshot_then_submit(entry, overrides):
-            nonlocal baseline
             if entry == task.START and self.g.fail_after_submit:
-                baseline = task.now()
+                self.cloud_baselines = dict.fromkeys(self.cloud_counts, task.now())
             return run_task(entry, overrides)
 
-        def current(*_):
-            values = self.deficit()
-            return Stock(values, dict.fromkeys(values, baseline))
-
         self.g.fail_after_submit = True
-        with (
-            patch.object(self.g, "run_task", side_effect=snapshot_then_submit),
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
+        with patch.object(self.g, "run_task", side_effect=snapshot_then_submit):
             with self.assertRaisesRegex(RuntimeError, "扫荡结算未确认"):
                 self.start(stock_source="yuanhub")
             self.g.fail_after_submit = False
@@ -1058,9 +911,8 @@ class MaintenanceTests(unittest.TestCase):
         self.assertIn("库存未知", self.g.focus[-1])
 
     def test_local_delta_replaced_by_a_snapshot_before_settlement_is_unknown(self):
-        account = SimpleNamespace(id="acc_a", name="A")
         self.g.token = "current-code"
-        self.write(self.deficit(), "StockReport-A.txt", account.id)
+        self.write(self.deficit(), "StockReport-A.txt", "acc_a")
         run_task = self.g.run_task
 
         def snapshot_then_submit(entry, overrides):
@@ -1068,15 +920,12 @@ class MaintenanceTests(unittest.TestCase):
                 self.write(
                     self.deficit(),
                     "StockReport-A.txt",
-                    account.id,
+                    "acc_a",
                     task.now().isoformat(),
                 )
             return run_task(entry, overrides)
 
-        with (
-            patch.object(self.g, "run_task", side_effect=snapshot_then_submit),
-            patch.object(task, "get_bound_account", return_value=account),
-        ):
+        with patch.object(self.g, "run_task", side_effect=snapshot_then_submit):
             self.start()
             self.g.quota.clear()
             self.start()
@@ -1084,16 +933,12 @@ class MaintenanceTests(unittest.TestCase):
         self.assertIn("库存未知", self.g.focus[-1])
 
     def test_settlement_survives_failed_report_write_and_lost_cloud_receipt(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = self.deficit()
-
-        def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, timestamp(DATE)))
+        self.cloud_counts = self.deficit()
 
         def upload(report, _settings):
             if self.upload.call_count == 1:
                 for item in report["records"][0]["entries"]:
-                    values[item["id"]] += item["count"]
+                    self.cloud_counts[item["id"]] += item["count"]
                 return UploadResult(False, 503, "response lost")
             return UploadResult(True, 200, "duplicates=1", received_records=1)
 
@@ -1103,23 +948,15 @@ class MaintenanceTests(unittest.TestCase):
 
         self.upload.side_effect = upload
         with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
+            patch.object(task, "append_inventory_report", side_effect=torn_append),
+            self.assertRaisesRegex(KeyboardInterrupt, "report write interrupted"),
         ):
-            with (
-                patch.object(
-                    task,
-                    "append_inventory_report",
-                    side_effect=torn_append,
-                ),
-                self.assertRaisesRegex(KeyboardInterrupt, "report write interrupted"),
-            ):
-                self.start(stock_source="yuanhub")
-            self.upload.assert_not_called()
             self.start(stock_source="yuanhub")
-            self.assertIn("库存未知", self.g.focus[-1])
-            self.start(stock_source="yuanhub")
-            self.assertIn("库存已达标", self.g.focus[-1])
+        self.upload.assert_not_called()
+        self.start(stock_source="yuanhub")
+        self.assertIn("库存未知", self.g.focus[-1])
+        self.start(stock_source="yuanhub")
+        self.assertIn("库存已达标", self.g.focus[-1])
 
         first, second = [call.args[0] for call in self.upload.call_args_list]
         self.assertEqual(first, second)
@@ -1133,36 +970,30 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
 
     def test_in_flight_snapshot_already_containing_rewards_is_not_double_credited(self):
-        account = SimpleNamespace(id="acc_a", name="A")
-        values = self.deficit()
-        baselines = dict.fromkeys(values, timestamp(DATE))
+        self.cloud_counts = self.deficit()
+        baselines = self.cloud_baselines = dict.fromkeys(
+            self.cloud_counts, timestamp(DATE)
+        )
         run_task = self.g.run_task
 
         def snapshot_before_result(entry, overrides):
             result = run_task(entry, overrides)
             if entry == task.START:
                 baselines["cuishan"] = task.now()
-                values["cuishan"] += 120
+                self.cloud_counts["cuishan"] += 120
             return result
-
-        def current(*_):
-            return Stock(values.copy(), baselines.copy())
 
         def partial_upload(report, _settings):
             (record,) = report["records"]
             for entry in record["entries"]:
                 if timestamp(record["effective_at"]) > baselines[entry["id"]]:
-                    values[entry["id"]] += entry["count"]
+                    self.cloud_counts[entry["id"]] += entry["count"]
             return UploadResult(True, 200, "accepted=1", received_records=1)
 
         self.upload.side_effect = partial_upload
-        with (
-            patch.object(self.g, "run_task", side_effect=snapshot_before_result),
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
+        with patch.object(self.g, "run_task", side_effect=snapshot_before_result):
             self.start(stock_source="yuanhub")
-            self.assertEqual(values["cuishan"], 620)
+            self.assertEqual(self.cloud_counts["cuishan"], 620)
             self.g.quota.clear()
             self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
@@ -1172,30 +1003,23 @@ class MaintenanceTests(unittest.TestCase):
     def test_delayed_older_snapshot_invalidates_a_previous_upload_receipt_for_planning(
         self,
     ):
-        account = SimpleNamespace(id="acc_a", name="A")
         original = self.deficit()
-        values = original.copy()
-        baseline = timestamp(DATE)
-
-        def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, baseline))
+        self.cloud_counts = original.copy()
 
         def upload(report, _settings):
             for item in report["records"][0]["entries"]:
-                values[item["id"]] += item["count"]
+                self.cloud_counts[item["id"]] += item["count"]
             return UploadResult(True, 200, "accepted=1", received_records=1)
 
         self.upload.side_effect = upload
-        with (
-            patch.object(task, "get_bound_account", return_value=account),
-            patch.object(task, "cloud_stock", side_effect=current),
-        ):
-            self.start(stock_source="yuanhub")
-            self.assertEqual(values["cuishan"], 620)
-            values = original
-            baseline += timedelta(days=1)
-            self.g.quota.clear()
-            self.start(stock_source="yuanhub")
+        self.start(stock_source="yuanhub")
+        self.assertEqual(self.cloud_counts["cuishan"], 620)
+        self.cloud_counts = original
+        self.cloud_baselines = dict.fromkeys(
+            original, timestamp(DATE) + timedelta(days=1)
+        )
+        self.g.quota.clear()
+        self.start(stock_source="yuanhub")
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
         self.assertIn("库存未知", self.g.focus[-1])
 
@@ -1207,58 +1031,45 @@ class MaintenanceTests(unittest.TestCase):
             for key, n in self.deficit().items()
         }
 
-        class Hub(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
+        def respond(request, timeout):
+            path = request.full_url.removeprefix(self.g.base_url)
+            requests.append(
+                (request.get_method(), path, request.get_header("Authorization"))
+            )
+            if path == "/open-api/inventory/account":
+                data = {"id": "acc_test", "name": "测试"}
+            elif path == "/open-api/inventory/current?entity_type=item":
+                data = [
+                    {
+                        "account_id": "acc_test",
+                        "entity_type": "item",
+                        "entries": entries,
+                    }
+                ]
+            else:
+                self.assertEqual(path, "/open-api/inventory/import")
+                (record,) = json.loads(request.data)["records"]
+                if record not in submitted_records:
+                    submitted_records.append(record)
+                    for item in record["entries"]:
+                        entries[item["id"]]["count"] += item["count"]
+                    raise HTTPError(
+                        request.full_url, 503, "response lost", {}, io.BytesIO()
+                    )
+                data = {"accepted": 0, "duplicates": 1}
+            response = io.BytesIO(
+                json.dumps({"statusCode": 200, "data": data}).encode()
+            )
+            response.getcode = lambda: 200
+            return response
 
-            def do_GET(self):
-                requests.append(("GET", self.path, self.headers.get("Authorization")))
-                if self.path == "/open-api/inventory/account":
-                    data = {"id": "acc_test", "name": "测试"}
-                elif self.path == "/open-api/inventory/current?entity_type=item":
-                    data = [
-                        {
-                            "account_id": "acc_test",
-                            "entity_type": "item",
-                            "entries": entries,
-                        }
-                    ]
-                else:
-                    self.send_error(404)
-                    return
-                self.respond(data)
-
-            def do_POST(self):
-                requests.append(("POST", self.path, self.headers.get("Authorization")))
-                (record,) = json.loads(
-                    self.rfile.read(int(self.headers["Content-Length"]))
-                )["records"]
-                if record in submitted_records:
-                    self.respond({"accepted": 0, "duplicates": 1})
-                    return
-                submitted_records.append(record)
-                for item in record["entries"]:
-                    entries[item["id"]]["count"] += item["count"]
-                # Simulate a failed response after the server has already applied the record.
-                self.send_error(503)
-
-            def respond(self, data):
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(json.dumps({"statusCode": 200, "data": data}).encode())
-
-        with HTTPServer(("127.0.0.1", 0), Hub) as server:
-            thread = Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            self.g.token = "read-and-write"
-            self.g.base_url = f"http://127.0.0.1:{server.server_port}"
-            try:
-                self.upload.side_effect = upload_inventory_document
-                self.start(stock_source="yuanhub")
-                self.start(stock_source="yuanhub")
-            finally:
-                server.shutdown()
-                thread.join()
+        self.g.token = "read-and-write"
+        self.account.side_effect = get_bound_account
+        self.read_cloud.side_effect = cloud_stock
+        self.upload.side_effect = upload_inventory_document
+        with patch("urllib.request.urlopen", side_effect=respond):
+            self.start(stock_source="yuanhub")
+            self.start(stock_source="yuanhub")
         self.assertEqual(
             requests,
             [
@@ -1301,6 +1112,8 @@ class MaintenanceTests(unittest.TestCase):
                     )
                     self.start(stock_source="yuanhub")
         request.assert_not_called()
+        self.account.assert_not_called()
+        self.read_cloud.assert_not_called()
         self.upload.assert_not_called()
         self.assertEqual(self.g.submitted, [])
         self.assertTrue(

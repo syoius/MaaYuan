@@ -535,21 +535,27 @@ def build_exchange_document(
 
 
 @contextmanager
-def _locked_report(path: Path):
-    lock_path = path.with_name(f".{path.name}.lock")
-    with _REPORT_LOCK, lock_path.open("a+b") as lock:
+def inventory_file_lock(path: Path, *, busy: str | None = None):
+    with path.open("a+b") as lock:
         if lock.tell() == 0:
             lock.write(b"0")
             lock.flush()
         lock.seek(0)
-        if os.name == "nt":
-            import msvcrt
+        try:
+            if os.name == "nt":
+                import msvcrt
 
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
+                mode = msvcrt.LK_NBLCK if busy else msvcrt.LK_LOCK
+                msvcrt.locking(lock.fileno(), mode, 1)
+            else:
+                import fcntl
 
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                mode = fcntl.LOCK_EX | (fcntl.LOCK_NB if busy else 0)
+                fcntl.flock(lock.fileno(), mode)
+        except (PermissionError, BlockingIOError) as exc:
+            if busy:
+                raise RuntimeError(busy) from exc
+            raise
         yield
 
 
@@ -626,7 +632,7 @@ def append_inventory_report(
     payload = ("\n".join(lines) + "\n").encode("utf-8")
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _locked_report(path):
+    with _REPORT_LOCK, inventory_file_lock(path.with_name(f".{path.name}.lock")):
         with path.open("a+b") as file:
             _trim_incomplete_report_tail(file)
             if file.tell() == 0:
@@ -643,7 +649,7 @@ def update_upload_status(path: Path, record_ids: str | list[str], status: str) -
     if not expected_ids:
         raise ValueError("更新上报状态时 record_ids 不能为空")
 
-    with _locked_report(path):
+    with _REPORT_LOCK, inventory_file_lock(path.with_name(f".{path.name}.lock")):
         text = path.read_text(encoding="utf-8-sig")
         lines = text.splitlines()
         status_index: int | None = None
@@ -713,12 +719,7 @@ def upload_inventory_document(
                 status_code = int(getattr(response, "status", response.getcode()))
                 response_body = response.read().decode("utf-8", errors="replace")
             if 200 <= status_code < 300:
-                return UploadResult(
-                    success=True,
-                    status_code=status_code,
-                    message=_success_message(status_code, response_body),
-                    received_records=_received_records(response_body),
-                )
+                return _successful_upload(status_code, response_body)
             message = f"HTTP {status_code}"
             if status_code >= 500 and attempt + 1 < max_attempts:
                 _retry_wait(attempt)
@@ -745,20 +746,9 @@ def _retry_wait(attempt: int) -> None:
     time.sleep(min(0.5 * (2**attempt), 2.0))
 
 
-def _received_records(response_body: str) -> int:
-    try:
-        payload = json.loads(response_body)
-        data = payload.get("data", payload)
-        accepted = data["accepted"]
-        duplicates = data["duplicates"]
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return 0
-    if type(accepted) is int and type(duplicates) is int and min(accepted, duplicates) >= 0:
-        return accepted + duplicates
-    return 0
-
-
-def _success_message(status_code: int, response_body: str) -> str:
+def _successful_upload(status_code: int, response_body: str) -> UploadResult:
+    message = f"HTTP {status_code}"
+    received = 0
     try:
         payload = json.loads(response_body)
         data = payload.get("data", payload)
@@ -766,13 +756,12 @@ def _success_message(status_code: int, response_body: str) -> str:
             accepted = data.get("accepted")
             duplicates = data.get("duplicates")
             if accepted is not None and duplicates is not None:
-                return (
-                    f"HTTP {status_code}，accepted={accepted}，"
-                    f"duplicates={duplicates}"
-                )
-    except (json.JSONDecodeError, AttributeError):
+                message += f"，accepted={accepted}，duplicates={duplicates}"
+                if type(accepted) is int and type(duplicates) is int and min(accepted, duplicates) >= 0:
+                    received = accepted + duplicates
+    except (ValueError, AttributeError):
         pass
-    return f"HTTP {status_code}"
+    return UploadResult(True, status_code, message, received_records=received)
 
 
 def _error_message(status_code: int, response_body: str) -> str:

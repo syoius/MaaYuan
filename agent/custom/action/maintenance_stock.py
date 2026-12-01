@@ -7,7 +7,6 @@ import json
 import os
 import re
 from codecs import BOM_UTF8
-from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +19,7 @@ from custom.action.inventory_reporting import (
     REPORT_END,
     REPORT_START,
     UploadSettings,
+    inventory_file_lock,
     resolve_inventory_report_destination,
 )
 
@@ -191,11 +191,11 @@ def local_stock(
     for row in sorted(records.values(), key=lambda r: (r.time, r.kind == "库存快照")):
         stock.receipts.add(row.id)
         if row.kind == "库存快照":
-            if row.scope == "full":
-                stock.counts.clear()
-                stock.baselines.clear()
-            values = dict.fromkeys(names, 0) if row.scope == "full" else {}
-            values.update(row.counts)
+            values = (
+                dict.fromkeys(names, 0) | row.counts
+                if row.scope == "full"
+                else row.counts
+            )
             stock.counts.update(values)
             stock.baselines.update(dict.fromkeys(values, row.time))
         elif row.kind == "奖励增量":
@@ -241,7 +241,7 @@ def cloud_stock(
         raise ValueError("YuanHub 缺少库存条目")
     full = timestamp(row["full_baseline_at"]) if row.get("full_baseline_at") else None
     for key in names:
-        item = row["entries"].get(key, {})
+        item = row["entries"].get(key, {"count": 0})
         if not isinstance(item, dict):
             continue
         try:
@@ -254,7 +254,7 @@ def cloud_stock(
             continue
         dates = [date for date in (full, listed) if date]
         if dates:
-            count = item.get("count") if key in row["entries"] else 0
+            count = item.get("count")
             if type(count) is not int or not 0 <= count <= MAX_COUNT:
                 continue
             stock.counts[key] = count
@@ -262,29 +262,12 @@ def cloud_stock(
     return stock
 
 
-@contextmanager
 def maintenance_lock(directory: Path, key: str):
-    """Serialize sweeps for a report profile; the OS releases the lock on exit."""
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / (hashlib.sha256(key.encode()).hexdigest() + ".lock")).open(
-        "a+b"
-    ) as stream:
-        if not stream.tell():
-            stream.write(b"0")
-            stream.flush()
-        stream.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except (PermissionError, BlockingIOError) as exc:
-            raise RuntimeError("此账号已有库存保持任务正在执行") from exc
-        yield
+    return inventory_file_lock(
+        directory / (SweepLedger.digest(key) + ".lock"),
+        busy="此账号已有库存保持任务正在执行",
+    )
 
 
 @dataclass
