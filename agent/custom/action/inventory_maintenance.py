@@ -7,7 +7,6 @@ import tempfile
 import uuid
 from contextlib import ExitStack
 from copy import deepcopy
-from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from urllib.error import HTTPError
@@ -19,7 +18,6 @@ from maa.custom_action import CustomAction
 from custom.action.fixed_reward_reporting import _item_names
 from custom.action.inventory_reporting import (
     AUTH_NODE_NAME,
-    AUTO_UPLOAD_MODE,
     LOCAL_ONLY_MODE,
     UploadSettings,
     append_inventory_report,
@@ -544,11 +542,7 @@ def execute(context, config, root=REPO_ROOT):
         logger.info(f"【库存保持】库存来源：{stock_source}")
         for goal in goals:
             log_inventory(goal, stock.counts, names)
-        upload_settings = (
-            replace(settings, mode=AUTO_UPLOAD_MODE)
-            if mode == "yuanhub" and settings and settings.token and target.account
-            else None
-        )
+        upload_settings = settings if mode == "yuanhub" and target.account else None
         train(context, goals, stock, source, journal, target, names, upload_settings)
 
 

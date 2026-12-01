@@ -57,6 +57,9 @@ class Game:
         self.bad_digit = False
         self.scanner_ok = True
         self.filename = ""
+        self.token = "demo"
+        self.base_url = AUTH.base_url
+        self.auth_overrides = {}
 
     def clone(self):
         return self
@@ -66,8 +69,10 @@ class Game:
             return {
                 "attach": {
                     "mode": LOCAL_ONLY_MODE,
-                    "token": "demo",
+                    "token": self.token,
+                    "base_url": self.base_url,
                     "inventory_report_filename": self.filename,
+                    **self.auth_overrides,
                 }
             }
         return {
@@ -154,6 +159,13 @@ class MaintenanceTests(unittest.TestCase):
         (self.root / "agent").mkdir()
         shutil.copy(ROOT / "agent/items.json", self.root / "agent/items.json")
         shutil.copy(ROOT / "assets/interface.json", self.root / "interface.json")
+        self.interface = json.loads((self.root / "interface.json").read_text("utf-8"))
+        self.token_store_path = self.root / "config/yuanhub_connection.json"
+        token_store = patch(
+            "custom.action.inventory_reporting.TOKEN_STORE_PATH", self.token_store_path
+        )
+        token_store.start()
+        self.addCleanup(token_store.stop)
         self.names = task._item_names(self.root / "agent/items.json")
         self.goal = load_goals(self.root, BASE)[0]
         self.wind = dict(self.goal.targets)
@@ -174,7 +186,16 @@ class MaintenanceTests(unittest.TestCase):
         return doc
 
     def start(self, **config):
-        task.execute(self.g, {**BASE, **config}, self.root)
+        options = {**BASE, **config}
+        source = self.interface["option"]["库存保持-库存来源"]
+        overrides = next(
+            case["pipeline_override"]
+            for case in source["cases"]
+            if case["pipeline_override"][task.ENTRY]["attach"]["stock_source"]
+            == options["stock_source"]
+        )
+        self.g.auth_overrides = overrides.get(task.AUTH_NODE_NAME, {}).get("attach", {})
+        task.execute(self.g, options, self.root)
 
     def deficit(self):
         return {
@@ -191,13 +212,24 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual((self.g.scans, self.g.attempts), ([], []))
 
     def test_native_options_resolve_presets_in_both_resource_packs(self):
-        interface = json.loads((self.root / "interface.json").read_text("utf-8"))
+        interface = self.interface
         task_ui = next(t for t in interface["task"] if t["entry"] == task.ENTRY)
         self.assertFalse(task_ui["default_check"])
         self.assertEqual(task_ui["label"], "📦 库存保持")
         source = interface["option"]["库存保持-库存来源"]
         local = next(case for case in source["cases"] if case["name"] == "本地库存报告")
         self.assertFalse(local.get("option"))
+        cloud = next(
+            case for case in source["cases"] if case["name"] == "YuanHub 云库存"
+        )
+        self.assertFalse(cloud.get("option"))
+        self.assertTrue(
+            all("连接码" in resource["option"] for resource in interface["resource"])
+        )
+        self.assertEqual(
+            cloud["pipeline_override"][task.AUTH_NODE_NAME]["attach"],
+            {"mode": "自动上报"},
+        )
         for locale in ("base", "zh_tw"):
             nodes = json.loads(
                 (
@@ -575,16 +607,12 @@ class MaintenanceTests(unittest.TestCase):
         with HTTPServer(("127.0.0.1", 0), Hub) as server:
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
-            settings = UploadSettings(
-                LOCAL_ONLY_MODE,
-                "read-and-write",
-                f"http://127.0.0.1:{server.server_port}",
-            )
+            self.g.token = "read-and-write"
+            self.g.base_url = f"http://127.0.0.1:{server.server_port}"
             try:
                 self.upload.side_effect = upload_inventory_document
-                with patch.object(task, "read_upload_settings", return_value=settings):
-                    self.start(stock_source="yuanhub")
-                    self.start(stock_source="yuanhub")
+                self.start(stock_source="yuanhub")
+                self.start(stock_source="yuanhub")
             finally:
                 server.shutdown()
                 thread.join()
@@ -613,3 +641,23 @@ class MaintenanceTests(unittest.TestCase):
             path.read_text("utf-8-sig"),
         )
         self.assertEqual(entries["cuishan"]["count"], self.wind["cuishan"] + 50)
+
+    def test_missing_global_token_in_multi_instance_never_borrows_credentials(self):
+        self.g.token = ""
+        (self.root / "appsettings.json").write_text(
+            json.dumps({"Instances.List": "default,other"}), encoding="utf-8"
+        )
+        self.token_store_path.parent.mkdir(exist_ok=True)
+        self.token_store_path.write_text(
+            json.dumps({"token": "another-instance"}), encoding="utf-8"
+        )
+        with patch(
+            "custom.action.inventory_reporting.urllib_request.urlopen"
+        ) as request:
+            self.start(stock_source="yuanhub")
+        request.assert_not_called()
+        self.upload.assert_not_called()
+        self.assertEqual(self.g.submitted, [])
+        self.assertTrue(
+            any("请在主界面『YuanHub 连接码』里填写" in s for s in self.g.focus)
+        )

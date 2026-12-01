@@ -3163,15 +3163,16 @@
         {
           "name": "本地库存报告",
           "pipeline_override": {
-            "库存保持启动": { "attach": { "stock_source": "local_report" } }
+            "库存保持启动": { "attach": { "stock_source": "local_report" } },
+            "在线上传认证": { "attach": { "mode": "仅保存到本地" } }
           }
         },
         {
           "name": "YuanHub 云库存",
-          "description": "读取连接码绑定子账号的库存，扫荡结算后同步奖励。连接码需开通「查看当前库存」和「导入并更新库存」权限。",
-          "option": ["连接码"],
+          "description": "使用主界面的 YuanHub 连接码读取库存并同步扫荡掉落。需要「查看当前库存」和「导入并更新库存」权限。",
           "pipeline_override": {
-            "库存保持启动": { "attach": { "stock_source": "yuanhub" } }
+            "库存保持启动": { "attach": { "stock_source": "yuanhub" } },
+            "在线上传认证": { "attach": { "mode": "自动上报" } }
           }
         }
       ]
