@@ -96,10 +96,6 @@ def progress(context, message):
     terminal(context, "库存保持-进度", {"库存保持-进度": {"focus": message}})
 
 
-def go_home(context):
-    terminal(context, HOME)
-
-
 def document(
     counts,
     names,
@@ -343,7 +339,6 @@ def submit(
     )
     ledger.batches[batch.id] = batch
     ledger.save()
-    # Only this call may submit. A timeout leaves the write-ahead entry pending.
     try:
         end = terminal(
             child,
@@ -359,6 +354,8 @@ def submit(
                 SETTLED: {"action": NO_ACTION, "next": [], "on_error": []},
             },
         )
+        if end not in (ENERGY, QUOTA, SETTLED):
+            raise RuntimeError(f"扫荡停止于 {end}")
     except RuntimeError as exc:
         raise RuntimeError(
             f"本批设置 {count} 次，扫荡结算未确认，实际次数需用新库存核对"
@@ -367,10 +364,6 @@ def submit(
         batch.rejected = True
         ledger.save()
         return end
-    if end != SETTLED:
-        raise RuntimeError(
-            f"本批设置 {count} 次，扫荡结算未确认，实际次数需用新库存核对"
-        )
     settled_at = now()
     batch.settled_at = settled_at.isoformat()
     batch.document = document(
@@ -461,7 +454,7 @@ def train(
                     context,
                     f"{goal.label}未开放，本轮已刷 {GROUP_LIMIT - left} 次，还缺{missing}",
                 )
-                go_home(context)
+                terminal(context, HOME)
                 break
             if end == LOCKED:
                 logger.info(f"【库存保持】{batch_label}不可扫，重新选关")
@@ -491,7 +484,7 @@ def train(
                         )
                 else:
                     end = ENERGY
-            go_home(context)
+            terminal(context, HOME)
             if end == ENERGY:
                 progress(
                     context,
@@ -690,7 +683,7 @@ def execute(context, config, root=REPO_ROOT):
                     unassigned.save()
             except Exception as exc:
                 progress(context, f"背包盘点失败：{exc}")
-            go_home(context)
+            terminal(context, HOME)
         logger.info(f"【库存保持】库存来源：{stock_source}")
         for goal in goals:
             log_inventory(goal, stock.counts, names)
