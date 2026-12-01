@@ -52,6 +52,7 @@ from custom.action.inventory_reporting import (
     is_dispatch_reward,
     parse_record_options,
     read_upload_settings,
+    report_device_scope,
     resolve_inventory_report_destination,
     update_upload_status,
     upload_inventory_document,
@@ -2549,7 +2550,16 @@ class PagedItemRecognition(CustomAction):
             )
             if snapshot_list is not None and _should_stop(context):
                 raise RuntimeError("背包扫描已停止，本分区不提交")
-            append_inventory_report(inventory_report_path, document, initial_status)
+            append_inventory_report(
+                inventory_report_path,
+                document,
+                initial_status,
+                device_scope=(
+                    report_device_scope(context, upload_settings.token)
+                    if bound_account is None
+                    else None
+                ),
+            )
             record_ids = [record["record_id"] for record in document["records"]]
 
             if upload_settings.mode == LOCAL_ONLY_MODE:

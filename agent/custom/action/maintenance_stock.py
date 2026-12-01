@@ -1,4 +1,4 @@
-"""Read account-scoped V2 snapshots and reconcile sweeps across restarts."""
+"""Read scoped V2 snapshots and persist individual sweep attempts."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import hashlib
 import json
 import os
 import re
+from codecs import BOM_UTF8
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib import request
@@ -16,6 +17,8 @@ from custom.action.inventory_reporting import (
     ACCOUNT_ID_PATTERN,
     MACHINE_MARKER,
     MAX_COUNT,
+    REPORT_END,
+    REPORT_START,
     UploadSettings,
     resolve_inventory_report_destination,
 )
@@ -32,10 +35,7 @@ class Stock:
 class ReportTarget:
     rewards: Path
     account: str | None
-
-    @property
-    def key(self) -> str:
-        return self.account or f"file:{self.rewards.resolve()}"
+    device_scope: str | None = None
 
 
 @dataclass
@@ -47,6 +47,7 @@ class Record:
     channel: str
     scope: str | None
     counts: dict[str, int]
+    device_scope: str | None
 
 
 def timestamp(value: str) -> datetime:
@@ -112,6 +113,7 @@ def parse_item_block(path, block, names, reverse) -> Record:
         fields["渠道"],
         ref.get("s"),
         counts,
+        ref.get("d"),
     )
 
 
@@ -121,56 +123,65 @@ def report_records(path: Path, names: dict[str, str]):
         return
     reverse = {name: key for key, name in names.items()}
     block = None
-    with path.open(encoding="utf-8-sig") as stream:
-        for raw in stream:
-            line = raw.rstrip("\r\n")
-            if line == "========== MaaYuan 库存记录 ==========":
+    header = REPORT_START.encode()
+    footer = REPORT_END.encode()
+    item_section = "道具：".encode()
+    with path.open("rb") as stream:
+        for index, raw in enumerate(stream):
+            line = raw.rstrip(b"\r\n")
+            if index == 0:
+                line = line.removeprefix(BOM_UTF8)
+            if line == header:
                 block = []
-            elif line == "========== 记录结束 ==========" and block is not None:
-                if "道具：" in block:
-                    yield parse_item_block(path, block, names, reverse)
+            elif line == footer and block is not None:
+                if item_section in block:
+                    yield parse_item_block(
+                        path, [row.decode("utf-8") for row in block], names, reverse
+                    )
                 block = None
             elif block is not None:
                 block.append(line)
 
 
-def local_stock(root: Path, settings: UploadSettings, names: dict[str, str]):
-    # Pair StockReport and DailyRewards only within the same configured profile.
+def local_stock(
+    root: Path, settings: UploadSettings, names: dict[str, str], target: ReportTarget
+) -> Stock:
+    profile_paths = {target.rewards}
     if settings.report_filename:
-        paths = [
+        profile_paths.update(
             resolve_inventory_report_destination(
-                None, settings.report_filename, root, filename_prefix=p
+                None, settings.report_filename, root, filename_prefix=prefix
             )
-            for p in ("StockReport", "DailyRewards")
-        ]
-    else:
-        paths = sorted(
+            for prefix in ("StockReport", "DailyRewards")
+        )
+    scoped_paths = profile_paths.copy()
+    if not settings.report_filename:
+        scoped_paths.update(
+            root / f"{prefix}.txt" for prefix in ("StockReport", "DailyRewards")
+        )
+    paths = scoped_paths.copy()
+    if target.account:
+        paths.update(
             p
             for p in root.glob("*.txt")
             if re.fullmatch(r"(?:StockReport|DailyRewards)(?:-.+)?", p.stem)
         )
     records = {}
-    targets = {}
-    for path in paths:
-        suffix = path.stem.partition("-")[2]
+    for path in sorted(paths):
         for row in report_records(path, names):
-            target = ReportTarget(
-                resolve_inventory_report_destination("DailyRewards.txt", suffix, root),
-                row.owner,
-            )
-            targets[target.key] = target
-            prior = records.setdefault((target.key, row.id), row)
+            if row.owner:
+                matches = row.owner == target.account
+            elif row.device_scope:
+                matches = (
+                    row.device_scope == target.device_scope and path in scoped_paths
+                )
+            else:
+                matches = target.account is None and path in profile_paths
+            if not matches:
+                continue
+            prior = records.setdefault(row.id, row)
             if prior != row:
                 raise ValueError("本地报告中同一记录 ID 的内容冲突")
-    if len(targets) > 1:
-        raise ValueError("找到多个账号的本地报告，无法确定当前账号")
-    default = ReportTarget(
-        resolve_inventory_report_destination(
-            "DailyRewards.txt", settings.report_filename, root
-        ),
-        None,
-    )
-    target = next(iter(targets.values()), default)
     stock = Stock()
     for row in sorted(records.values(), key=lambda r: (r.time, r.kind == "库存快照")):
         stock.receipts.add(row.id)
@@ -188,7 +199,7 @@ def local_stock(root: Path, settings: UploadSettings, names: dict[str, str]):
                     stock.counts[key] += count
                     if stock.counts[key] > MAX_COUNT:
                         raise ValueError("本地库存数量超出允许范围")
-    return target, stock
+    return stock
 
 
 def cloud_stock(
@@ -271,38 +282,128 @@ def maintenance_lock(directory: Path, key: str):
         yield
 
 
-class SweepJournal:
-    """Remember only the last submitted batch for each affected item."""
+@dataclass
+class SweepBatch:
+    id: str
+    started_at: str
+    items: list[str]
+    count: int | None
+    upload_to: str | None = None
+    report_name: str | None = None
+    cloud_baselines: dict[str, str] = field(default_factory=dict)
+    document: dict | None = None
+    received: bool = False
+    observed: dict[str, str] = field(default_factory=dict)
+    rejected: bool = False
+    settled_at: str | None = None
 
+
+class SweepLedger:
     def __init__(self, directory: Path, key: str):
-        self.path = directory / (hashlib.sha256(key.encode()).hexdigest() + ".json")
-        self.entries = (
-            json.loads(self.path.read_text("utf-8")) if self.path.exists() else {}
-        )
+        self.directory = directory
+        self.path = directory / ("batches-" + self.digest(key) + ".json")
+        data = json.loads(self.path.read_text("utf-8")) if self.path.exists() else {}
+        self.batches = {
+            entry["id"]: SweepBatch(**entry) for entry in data.get("batches", [])
+        }
+        self.cloud_needs_snapshot = data.get("cloud_needs_snapshot", {})
+        self.local_profile = data.get("local_profile", "legacy")
+        self.local_bindings = data.get("local_bindings", {})
+
+    @staticmethod
+    def digest(key: str) -> str:
+        return hashlib.sha256(key.encode()).hexdigest()
 
     def save(self):
         tmp = self.path.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8") as stream:
-            json.dump(self.entries, stream)
+            json.dump(
+                {
+                    "batches": [asdict(batch) for batch in self.batches.values()],
+                    "cloud_needs_snapshot": self.cloud_needs_snapshot,
+                    "local_profile": self.local_profile,
+                    "local_bindings": self.local_bindings,
+                },
+                stream,
+            )
             stream.flush()
             os.fsync(stream.fileno())
         tmp.replace(self.path)
 
-    def reconcile(self, stock: Stock, *, cloud: bool = False):
-        for key, saved in self.entries.items():
-            baseline = stock.baselines.get(key)
-            if baseline and baseline > timestamp(saved["time"]):
+    def import_legacy(self, keys: set[str]):
+        changed = False
+        for key in sorted(keys):
+            path = self.directory / (self.digest(key) + ".json")
+            if not path.exists():
                 continue
-            if saved["id"] in stock.receipts:
-                continue  # local replay already includes this batch
-            if cloud and saved.get("cloud_synced"):
-                continue  # the cloud reading already accounts for the acknowledged batch
-            if saved["confirmed"] and key in stock.counts:
-                if (
-                    baseline
-                    and stock.counts[key] == saved["source_count"]
-                    and baseline.isoformat() == saved["source_time"]
-                ):
-                    stock.counts[key] = saved["after"]
+            for item, row in json.loads(path.read_text("utf-8")).items():
+                batch = self.batches.get(row["id"])
+                if batch is None:
+                    batch = SweepBatch(row["id"], row["time"], [], None)
+                    self.batches[batch.id] = batch
+                if item not in batch.items:
+                    batch.items.append(item)
+                    changed = True
+        if changed:
+            self.save()
+
+    def observe(
+        self, stock: Stock, previous_cloud_counts: dict[str, int] | None = None
+    ):
+        changed = False
+        if previous_cloud_counts is not None:
+            for item, count in stock.counts.items():
+                if previous_cloud_counts.get(item) != count:
+                    self.cloud_needs_snapshot[item] = stock.baselines[item].isoformat()
+                    changed = True
+        for batch in self.batches.values():
+            if batch.rejected:
+                continue
+            for item in batch.items:
+                baseline = stock.baselines.get(item)
+                if baseline and item not in batch.observed:
+                    batch.observed[item] = baseline.isoformat()
+                    changed = True
+        if changed:
+            self.save()
+
+    def mask_unverified(self, stock: Stock, *, cloud: bool, same_scope: bool):
+        if cloud:
+            for item, observed in self.cloud_needs_snapshot.items():
+                baseline = stock.baselines.get(item)
+                if baseline and baseline < timestamp(observed):
+                    stock.counts.pop(item, None)
+        for batch in self.batches.values():
+            if batch.rejected:
+                continue
+            effective = timestamp(
+                batch.document["records"][0]["effective_at"]
+                if batch.document
+                else batch.started_at
+            )
+            settlement = timestamp(batch.settled_at) if batch.settled_at else None
+            for item in batch.items:
+                baseline = stock.baselines.get(item)
+                if baseline is None:
                     continue
-            stock.counts.pop(key, None)
+                observed = batch.observed.get(item)
+                if observed and baseline >= timestamp(observed):
+                    continue
+                if settlement and baseline > settlement:
+                    continue
+                if (
+                    not cloud
+                    and same_scope
+                    and batch.id in stock.receipts
+                    and baseline < effective
+                ):
+                    continue
+                if (
+                    cloud
+                    and same_scope
+                    and batch.received
+                    and batch.cloud_baselines.get(item) == baseline.isoformat()
+                    and baseline < effective
+                ):
+                    continue
+                stock.counts.pop(item, None)
