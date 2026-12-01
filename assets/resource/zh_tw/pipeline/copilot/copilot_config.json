@@ -51,6 +51,44 @@
     },
     "pre_delay": 1000,
     "post_delay": 2000,
+    "next": ["抄作业继续关卡-洞窟-选择等级"]
+  },
+  "抄作业继续关卡-洞窟-选择等级": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "等級",
+        "roi": [203, 162, 286, 63]
+      }
+    },
+    "pre_delay": 500,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [275, 848, 26, 34]
+      }
+    },
+    "post_delay": 1000,
+    "next": ["抄作业继续关卡-洞窟-已选择等级"],
+    "timeout": 2000,
+    "on_error": ["抄作业继续关卡-洞窟-选择等级"]
+  },
+  "抄作业继续关卡-洞窟-已选择等级": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "利可",
+        "roi": [120, 954, 481, 77]
+      }
+    },
+    "pre_delay": 500,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [337, 1054, 40, 17]
+      }
+    },
+    "post_delay": 2000,
     "next": ["抄作业准备开始战斗"]
   },
   "洞窟顶层Check": {

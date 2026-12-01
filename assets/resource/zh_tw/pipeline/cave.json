@@ -34,7 +34,7 @@
       "type": "Click",
       "param": {}
     },
-    "next": ["洞窟-准备开始战斗"]
+    "next": ["洞窟-选择等级"]
   },
   "前往讨伐右": {
     "recognition": {
@@ -49,7 +49,7 @@
       "type": "Click",
       "param": {}
     },
-    "next": ["洞窟-准备开始战斗"]
+    "next": ["洞窟-选择等级"]
   },
   "洞窟-准备开始战斗": {
     "recognition": {
@@ -160,6 +160,44 @@
     },
     "pre_delay": 500,
     "post_delay": 3000,
-    "next": ["洞窟开始战斗"]
+    "next": ["洞窟-选择等级"]
+  },
+  "洞窟-选择等级": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "等級",
+        "roi": [203, 162, 286, 63]
+      }
+    },
+    "pre_delay": 500,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [275, 848, 26, 34]
+      }
+    },
+    "post_delay": 1000,
+    "next": ["洞窟-已选择等级"],
+    "timeout": 2000,
+    "on_error": ["洞窟-选择等级"]
+  },
+  "洞窟-已选择等级": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "利可",
+        "roi": [120, 954, 481, 77]
+      }
+    },
+    "pre_delay": 500,
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [337, 1054, 40, 17]
+      }
+    },
+    "post_delay": 2000,
+    "next": ["洞窟-准备开始战斗"]
   }
 }
