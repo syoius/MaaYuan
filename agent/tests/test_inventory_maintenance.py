@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -505,9 +506,10 @@ class MaintenanceTests(unittest.TestCase):
     def test_partial_cloud_changes_do_not_double_count_local_receipts(self):
         account = SimpleNamespace(id="acc_a", name="A")
         values = self.deficit()
+        baseline = timestamp(DATE)
 
         def current(*_):
-            return Stock(values.copy(), dict.fromkeys(values, timestamp(DATE)))
+            return Stock(values.copy(), dict.fromkeys(values, baseline))
 
         with (
             patch.object(task, "get_bound_account", return_value=account),
@@ -520,8 +522,30 @@ class MaintenanceTests(unittest.TestCase):
             values["cuishan"] += 113
             values["jinsishan"] += 90
             self.start(stock_source="yuanhub")
+            self.assertIn("库存未知", self.g.focus[-1])
+            baseline = task.now() + timedelta(seconds=1)
+            self.start(stock_source="yuanhub")
             self.assertIn("已达标", self.g.focus[-1])
         self.assertEqual(self.g.submitted, [("历练-风火", 3)])
+
+    def test_independent_cloud_rewards_do_not_confirm_an_unsynced_batch(self):
+        account = SimpleNamespace(id="acc_a", name="A")
+        values = {**self.wind, "cuishan": 300}
+
+        def current(*_):
+            return Stock(values.copy(), dict.fromkeys(values, timestamp(DATE)))
+
+        with (
+            patch.object(task, "get_bound_account", return_value=account),
+            patch.object(task, "cloud_stock", side_effect=current),
+        ):
+            self.start(stock_source="yuanhub")
+            self.assertEqual(self.g.submitted, [("历练-风火", 6)])
+            values["cuishan"] += 240
+            self.g.quota.clear()
+            self.start(stock_source="yuanhub")
+        self.assertEqual(self.g.submitted, [("历练-风火", 6)])
+        self.upload.assert_called_once()
 
     def test_successful_cloud_upload_does_not_mask_later_stock_decrease(self):
         account = SimpleNamespace(id="acc_a", name="A")
