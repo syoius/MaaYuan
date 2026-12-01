@@ -1173,7 +1173,7 @@
       "inputs": [
         {
           "name": "token",
-          "label": "连接码",
+          "label": "YuanHub 连接码",
           "description": "【首次同步必填】请登录[YuanHub](https://hub.maayuan.com/)后获取连接码，在主界面『YuanHub 连接码』里填写。\n\n每个实例填写各自账号的连接码。同一实例的简中、繁中资源共用。\n\n请勿分享或泄露连接码。",
           "secret": true,
           "pipeline_type": "string"
