@@ -3,48 +3,37 @@
 from __future__ import annotations
 
 import re
-import tempfile
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from copy import deepcopy
 from dataclasses import replace
-from hashlib import sha256
-from pathlib import Path
 from urllib.error import HTTPError
 
 from maa.agent.agent_server import AgentServer
 from maa.context import Context
 from maa.custom_action import CustomAction
 
-from custom.action.fixed_reward_reporting import _item_names
+from custom.action.fixed_reward_reporting import FixedRewardPlan, _item_names, save_fixed_rewards
 from custom.action.inventory_reporting import (
     AUTO_UPLOAD_MODE,
     AUTH_NODE_NAME,
-    BoundAccount,
     LOCAL_ONLY_MODE,
     TOKEN_REQUIRED_HINT,
-    append_inventory_report,
     bound_account_report_filename,
-    build_exchange_document,
     get_bound_account,
-    inventory_recovery_hint,
     read_upload_settings,
     report_device_scope,
     resolve_inventory_report_destination,
-    update_upload_status,
-    upload_inventory_document,
 )
 from custom.action.maintenance_stock import (
     ReportTarget,
     Stock,
-    SweepBatch,
-    SweepLedger,
+    SweepHistory,
     cloud_stock,
     local_stock,
     maintenance_lock,
     now,
     report_records,
-    timestamp,
 )
 from custom.action.maintenance_training import (
     BOOK_XP,
@@ -96,83 +85,33 @@ def progress(context, message):
     terminal(context, "库存保持-进度", {"库存保持-进度": {"focus": message}})
 
 
-def document(
-    counts,
-    names,
-    channel,
-    kind,
-    account,
-    instant,
-    scope=None,
-    *,
-    invocation_id=None,
-    exported_at=None,
-):
-    results = [
-        {"entity_type": "item", "item_id": key, "item_name": names[key], "count": count}
-        for key, count in counts.items()
-    ]
-    return build_exchange_document(
-        results,
-        invocation_id or uuid.uuid4().hex,
-        instant,
-        exported_at or instant,
-        channel,
-        kind,
-        scope,
-        account,
-    )
-
-
 def scan_backpack(context, target, names):
     child = context.clone()
-    params = _parse_params(
-        child.get_node_data(SCAN)["action"]["param"]["custom_action_param"]
-    )
-    with tempfile.TemporaryDirectory() as directory:
-        capture = Path(directory) / "StockReport.txt"
-        overrides = {
-            AUTH_NODE_NAME: {
-                "attach": {"mode": LOCAL_ONLY_MODE, "inventory_report_filename": ""}
-            },
-            "背包识别-已在物品页": {"action": NO_ACTION},
-            SCAN: {
-                "next": [],
-                "action": {
-                    "param": {
-                        "custom_action_param": {
-                            **params,
-                            "inventory_report_path": str(capture),
-                        }
+    scan_id = uuid.uuid4().hex
+    params = _parse_params(child.get_node_data(SCAN)["action"]["param"]["custom_action_param"])
+    overrides = {
+        AUTH_NODE_NAME: {"attach": {"mode": LOCAL_ONLY_MODE, "inventory_report_filename": ""}},
+        "背包识别-已在物品页": {"action": NO_ACTION},
+        SCAN: {
+            "next": [],
+            "action": {
+                "param": {
+                    "custom_action_param": {
+                        **params,
+                        "inventory_report_path": str(target.rewards),
+                        "invocation_id": scan_id,
+                        "local_account_id": target.account,
                     }
-                },
+                }
             },
-        }
-        if terminal(child, "背包识别-start", overrides) != SCAN:
-            raise ValueError("背包未完成养成页扫描")
-        rows = list(report_records(capture, names))
-        if (
-            len(rows) != 1
-            or rows[0].kind != "库存快照"
-            or rows[0].channel != "背包-道具"
-        ):
-            raise ValueError("本次背包扫描没有生成养成页库存")
-        row = rows[0]
-    if not row.counts:
-        raise ValueError("本次养成页没有可用的数量")
-    snapshot = document(
-        row.counts,
-        names,
-        row.channel,
-        "stock_snapshot",
-        target.account,
-        row.time.isoformat(),
-        "listed",
-    )
-    append_inventory_report(
-        target.rewards, snapshot, LOCAL_ONLY_MODE, device_scope=target.device_scope
-    )
-    return Stock(row.counts, dict.fromkeys(row.counts, row.time))
+        },
+    }
+    if terminal(child, "背包识别-start", overrides) != SCAN:
+        raise ValueError("背包未完成养成页扫描")
+    for row in report_records(target.rewards, names, record_id=f"myshare:{scan_id}"):
+        if row.kind == "库存快照" and row.channel == "背包-道具" and row.counts:
+            return Stock(row.counts, dict.fromkeys(row.counts, row.time))
+    raise ValueError("本次养成页没有可用的数量")
 
 
 def open_stage(child, goal: Goal, stage: Stage):
@@ -200,31 +139,21 @@ def open_stage(child, goal: Goal, stage: Stage):
 
 
 def affordable_count(child, wanted):
-    read_count = {
-        COUNTER: {"recognition": {"param": {"expected": [SWEEP_COUNT_PATTERN]}}}
-    }
+    read_count = {COUNTER: {"recognition": {"param": {"expected": [SWEEP_COUNT_PATTERN]}}}}
     expected_after_minus = None
     while not child.tasker.stopping:
         image = child.tasker.controller.post_screencap().wait().get()
         if image is None:
             raise RuntimeError("读取扫荡界面截图失败")
         detail = child.run_recognition(COUNTER, image, read_count)
-        digits = (
-            {r.text.strip() for r in _ocr_results(detail)}
-            if detail and detail.hit
-            else set()
-        )
+        digits = {r.text.strip() for r in _ocr_results(detail)} if detail and detail.hit else set()
         number = digits.pop() if len(digits) == 1 else ""
         if not re.fullmatch(SWEEP_COUNT_PATTERN, number):
             raw = [r.text for r in getattr(detail, "all_results", [])]
-            raise ValueError(
-                f"无法确认扫荡次数，计划 {wanted} 次，次数区域 OCR 候选 {raw!r}"
-            )
+            raise ValueError(f"无法确认扫荡次数，计划 {wanted} 次，次数区域 OCR 候选 {raw!r}")
         count = int(number)
         if expected_after_minus is not None and count != expected_after_minus:
-            raise ValueError(
-                f"减少扫荡次数后应为 {expected_after_minus}，界面读到 {count}"
-            )
+            raise ValueError(f"减少扫荡次数后应为 {expected_after_minus}，界面读到 {count}")
         start = child.run_recognition(START, image)
         red = child.run_recognition(RED_COST, image)
         if not start or not start.hit or red is None:
@@ -236,17 +165,10 @@ def affordable_count(child, wanted):
             logger.info("【库存保持】界面已减至 1 次，体力仍不足，本批跳过")
             return 0
         if expected_after_minus is None:
-            reasons = []
-            if count > wanted:
-                reasons.append(f"超过本批计划 {wanted} 次")
-            if red.hit:
-                reasons.append("当前次数所需体力不足")
+            energy = "不足" if red.hit else "足够"
             logger.info(
-                f"【库存保持】界面选中 {count} 次，{'，'.join(reasons)}，自动减次"
+                f"【库存保持】界面选中 {count} 次，计划 {wanted} 次，体力{energy}，自动减次"
             )
-        logger.debug(
-            f"【库存保持】次数 {count} → {count - 1}，体力{'不足' if red.hit else '足够'}"
-        )
         expected_after_minus = count - 1
         terminal(
             child,
@@ -262,34 +184,15 @@ def affordable_count(child, wanted):
     raise RuntimeError("任务已停止")
 
 
-def submit(
-    child, stage, count, stock, ledger, target, names, upload_settings, cloud_baselines
-):
-    gains = {key: n * count for key, n in stage.rewards.items()}
-    batch_id = uuid.uuid4().hex
-    started_at = now()
-    batch = SweepBatch(
-        f"myshare:{batch_id}",
-        started_at.isoformat(),
-        list(gains),
-        cloud_baselines={
-            item: cloud_baselines[item].isoformat()
-            for item in gains
-            if item in cloud_baselines
-        },
-    )
-    ledger.batches[batch.id] = batch
-    ledger.save()
+def submit(child, stage, count, history, target, settings, names, cloud_baselines):
+    invocation_id, started_at = history.begin(stage.rewards, cloud_baselines)
     try:
+        # The existing result OCR gates the shared fixed-reward writer below.
         end = terminal(
             child,
             START,
             {
-                START: {
-                    "next": [ENERGY, QUOTA, SETTLED],
-                    "on_error": [],
-                    "timeout": 12000,
-                },
+                START: {"next": [ENERGY, QUOTA, SETTLED], "on_error": [], "timeout": 12000},
                 ENERGY: {"next": []},
                 QUOTA: {"next": []},
                 SETTLED: {"action": NO_ACTION, "next": [], "on_error": []},
@@ -298,53 +201,30 @@ def submit(
         if end not in (ENERGY, QUOTA, SETTLED):
             raise RuntimeError(f"扫荡停止于 {end}")
     except Exception as exc:
-        batch.ended_at = now().isoformat()
-        ledger.save()
-        raise RuntimeError(
-            f"本批设置 {count} 次，扫荡结算未确认，实际次数需用新库存核对"
-        ) from exc
-    if end in (ENERGY, QUOTA):
-        del ledger.batches[batch.id]
-        ledger.save()
+        history.finish(invocation_id)
+        raise RuntimeError(f"本批设置 {count} 次，扫荡结算未确认，实际次数需用新库存核对") from exc
+    if end != SETTLED:
+        history.finish(invocation_id, rejected=True)
         return end
+
     settled_at = now()
-    batch.ended_at = settled_at.isoformat()
-    report = document(
-        gains,
-        names,
-        stage.override[CONFIG]["attach"]["acquisition_channel"],
-        "reward_delta",
-        target.account,
-        started_at.isoformat(timespec="milliseconds"),
-        invocation_id=batch_id,
-        exported_at=settled_at.isoformat(timespec="milliseconds"),
+    plan = FixedRewardPlan(
+        stage.override[CONFIG]["attach"]["acquisition_channel"], count, tuple(stage.rewards.items())
     )
-    status = "等待自动上报" if upload_settings else LOCAL_ONLY_MODE
+    received = False
     try:
-        append_inventory_report(
-            target.rewards, report, status, device_scope=target.device_scope
+        received = save_fixed_rewards(
+            plan,
+            names,
+            target.rewards,
+            target.account,
+            settings,
+            target.device_scope,
+            invocation_id=invocation_id,
+            effective_at=started_at.isoformat(timespec="milliseconds"),
         )
     finally:
-        ledger.save()
-    for key, gain in gains.items():
-        stock.counts[key] += gain
-    if upload_settings:
-        result = upload_inventory_document(report, upload_settings)
-        if result.success and result.received_records == 1:
-            status = "自动上报成功"
-            batch.confirmed = True
-            ledger.save()
-        else:
-            status = "上报结果未确认" if result.success else "自动上报失败"
-            logger.warning(
-                f"【库存保持】{status}（{result.message}），报告：{target.rewards}。{inventory_recovery_hint(result)}"
-            )
-        try:
-            update_upload_status(
-                target.rewards, batch.id, f"{status}（{result.message}）"
-            )
-        except (OSError, ValueError) as exc:
-            logger.warning(f"【库存保持】无法更新本地上报状态：{exc}")
+        history.finish(invocation_id, ended_at=settled_at, confirmed=received)
     return end
 
 
@@ -359,15 +239,12 @@ def log_inventory(goal, counts, names):
         )
     else:
         items = "、".join(
-            f"{names[k]} {counts.get(k, '未知')}/{target}"
-            for k, target in goal.targets.items()
+            f"{names[k]} {counts.get(k, '未知')}/{target}" for k, target in goal.targets.items()
         )
         logger.info(f"【库存保持】{goal.label}库存（当前/目标）：{items}")
 
 
-def train(
-    context, goals, stock, ledger, target, names, upload_settings, cloud_baselines
-):
+def train(context, goals, stock, history, target, names, settings, cloud_baselines):
     for goal in goals:
         unavailable = set()
         left = GROUP_LIMIT
@@ -406,54 +283,37 @@ def train(
             )
             child = context.clone()
             end = open_stage(child, goal, stage)
-            if end == CLOSED:
-                progress(
-                    context,
-                    f"{goal.label}未开放，本轮已刷 {GROUP_LIMIT - left} 次，还缺{missing}",
+            if end not in (CLOSED, LOCKED, ENERGY, QUOTA):
+                count = affordable_count(child, wanted)
+                end = (
+                    submit(child, stage, count, history, target, settings, names, cloud_baselines)
+                    if count
+                    else ENERGY
                 )
-                terminal(context, HOME)
-                break
+                if end == SETTLED:
+                    left -= count
+                    for item, per_sweep in stage.rewards.items():
+                        stock.counts[item] += per_sweep * count
+                    updated = "、".join(f"{names[k]} {stock.counts[k]}" for k in stage.rewards)
+                    progress(
+                        context,
+                        f"{batch_label}计划 {wanted} 次，实际结算 {count} 次，本轮已刷 {GROUP_LIMIT - left} 次。记账后库存：{updated}",
+                    )
+            terminal(context, HOME)
+            if end == SETTLED:
+                continue
             if end == LOCKED:
                 logger.info(f"【库存保持】{batch_label}不可扫，重新选关")
                 unavailable.add(stage.name)
-            elif end not in (ENERGY, QUOTA):
-                count = affordable_count(child, wanted)
-                if count:
-                    end = submit(
-                        child,
-                        stage,
-                        count,
-                        stock,
-                        ledger,
-                        target,
-                        names,
-                        upload_settings,
-                        cloud_baselines,
-                    )
-                    if end == SETTLED:
-                        left -= count
-                        updated = "、".join(
-                            f"{names[k]} {stock.counts[k]}" for k in stage.rewards
-                        )
-                        progress(
-                            context,
-                            f"{batch_label}计划 {wanted} 次，实际结算 {count} 次，本轮已刷 {GROUP_LIMIT - left} 次。记账后库存：{updated}",
-                        )
-                else:
-                    end = ENERGY
-            terminal(context, HOME)
+                continue
+            reason = {ENERGY: "体力不足，结束库存保持", QUOTA: "次数已用完", CLOSED: "未开放"}[end]
+            progress(
+                context,
+                f"{goal.label}{reason}，本轮已刷 {GROUP_LIMIT - left} 次，还缺{missing}，按可扫关卡还需 {remaining_runs} 次",
+            )
             if end == ENERGY:
-                progress(
-                    context,
-                    f"体力不足，结束库存保持。{goal.label}本轮已刷 {GROUP_LIMIT - left} 次，还缺{missing}，按可扫关卡还需 {remaining_runs} 次",
-                )
                 return
-            if end == QUOTA:
-                progress(
-                    context,
-                    f"{goal.label}次数已用完，本轮已刷 {GROUP_LIMIT - left} 次，还缺{missing}，按可扫关卡还需 {remaining_runs} 次",
-                )
-                break
+            break
 
 
 def execute(context, config, root=REPO_ROOT):
@@ -462,210 +322,96 @@ def execute(context, config, root=REPO_ROOT):
         logger.info("【库存保持】未勾选目标，本轮扫荡 0 次")
         return
     mode = config["stock_source"]
-    if (
-        mode not in ("local_report", "yuanhub")
-        or type(config["scan_if_missing"]) is not bool
-    ):
+    if mode not in ("local_report", "yuanhub") or type(config["scan_if_missing"]) is not bool:
         raise ValueError("库存来源或背包识别配置无效")
     names = _item_names(root / "agent/items.json")
     wanted = {k: names[k] for goal in goals for k in (goal.targets or BOOK_XP)}
     directory = root / "data/inventory-maintenance"
+    settings = read_upload_settings(context, resolve_connection=False)
+    cloud = mode == "yuanhub"
+    device = report_device_scope(context)
+    scope = report_device_scope(context, settings) if settings.token else device
+    if not device or not scope:
+        raise RuntimeError("无法读取稳定的设备标识，不能核对先前的扫荡记录")
     with ExitStack() as locks:
-        device = report_device_scope(context)
-        if not device:
-            raise RuntimeError("无法读取稳定的设备标识，不能核对先前的扫荡记录")
-        device_key = f"device:{device}"
-        locks.enter_context(maintenance_lock(directory, device_key))
-        settings = read_upload_settings(context, resolve_connection=False)
-        unassigned = SweepLedger(directory, device_key)
-        account = None
-        cloud = mode == "yuanhub"
+        locks.enter_context(maintenance_lock(directory, "device:" + device))
         if settings.token:
-            bound_directory = settings.bound_directory(root)
-            binding_key = bound_directory.name
-            binding = unassigned.local_bindings.get(binding_key)
-            if not cloud and binding:
-                account = BoundAccount(**binding)
-            else:
-                try:
-                    account = get_bound_account(
-                        replace(settings, mode=AUTO_UPLOAD_MODE)
-                    )
-                except Exception as exc:
-                    progress(context, f"读取库存账号失败：{exc}")
-        elif cloud:
-            progress(context, f"{TOKEN_REQUIRED_HINT}，以确定云库存归属")
-        allow_local_profile = (
-            not settings.token and unassigned.local_profile != "scan_required"
-        )
-        explicit_file = (
-            settings.report_filename
-            if not cloud
-            and allow_local_profile
-            and unassigned.local_profile == "legacy"
-            else None
-        )
+            locks.enter_context(maintenance_lock(directory, "code:" + settings.connection_key))
+        history = locks.enter_context(closing(SweepHistory(directory, device, settings)))
+        account = history.cached_account() if settings.token and not cloud else None
+        if settings.token and not account:
+            try:
+                account = get_bound_account(replace(settings, mode=AUTO_UPLOAD_MODE))
+            except Exception as exc:
+                progress(context, f"读取库存账号失败：{exc}")
+        elif cloud and not settings.token:
+            progress(context, TOKEN_REQUIRED_HINT)
         if account:
-            target = ReportTarget(
-                resolve_inventory_report_destination(
-                    None, bound_account_report_filename(account), bound_directory
-                ),
-                account.id,
-                report_device_scope(context, settings),
+            locks.enter_context(
+                maintenance_lock(directory, f"account:{settings.base_url}:{account.id}")
             )
+            path = resolve_inventory_report_destination(
+                None, bound_account_report_filename(account), settings.bound_directory(root)
+            )
+        elif not settings.token and settings.report_filename:
+            path = resolve_inventory_report_destination(None, settings.report_filename, root)
         else:
-            path = (
-                resolve_inventory_report_destination(None, explicit_file, root)
-                if explicit_file
-                else directory / "unassigned" / f"{device}.txt"
-            )
-            target = ReportTarget(path, None, device)
-
-        legacy = {
-            "unresolved:yuanhub",
-            f"unresolved:yuanhub:device:{device}",
-            "unresolved:local_report",
-            "unresolved:local_report:",
-            f"file:{(root / 'DailyRewards.txt').resolve()}",
-        }
-        if settings.token:
-            legacy.add(
-                "unresolved:yuanhub:" + sha256(settings.token.encode()).hexdigest()
-            )
-        if settings.report_filename:
-            alias = resolve_inventory_report_destination(
-                None, settings.report_filename, root
-            )
-            legacy.update(
-                (f"unresolved:local_report:{settings.report_filename}", f"file:{alias}")
-            )
-        unassigned.import_legacy(legacy)
-        if account:
-            verified = {"id": account.id, "name": account.name}
-            if binding != verified or unassigned.local_profile != "scan_required":
-                unassigned.local_bindings[binding_key] = verified
-                unassigned.local_profile = "scan_required"
-                unassigned.local_since = None
-                unassigned.save()
-            account_key = f"account:{settings.base_url}:{account.id}"
-            locks.enter_context(maintenance_lock(directory, account_key))
-
-        upload_settings = settings if cloud and account else None
+            path = directory / "unassigned" / f"{scope}.txt"
+        target = ReportTarget(path, account.id if account else None, scope)
 
         stock = Stock()
-        stock_source = "YuanHub 云库存" if cloud else "本地库存报告"
+        source = "YuanHub 云库存" if cloud else "本地库存报告"
         try:
             if cloud and account:
                 stock = cloud_stock(account.id, settings, wanted)
-            elif not cloud and (account or allow_local_profile):
-                since = None
-                if not account and unassigned.local_profile == "device_report":
-                    if not unassigned.local_since:
-                        last_scan = max(
-                            (
-                                row.time
-                                for row in report_records(target.rewards, names)
-                                if row.kind == "库存快照" and row.channel == "背包-道具"
-                            ),
-                            default=None,
-                        )
-                        if last_scan is None:
-                            unassigned.local_profile = "scan_required"
-                            unassigned.save()
-                            raise ValueError("设备报告需要重新盘点")
-                        unassigned.local_since = last_scan.isoformat()
-                        unassigned.save()
-                    since = timestamp(unassigned.local_since)
+            elif not cloud:
                 stock = local_stock(
                     root,
-                    settings
-                    if account
-                    else replace(settings, report_filename=explicit_file),
+                    settings,
                     wanted,
                     target,
-                    since=since,
+                    since=None if settings.token else history.local_since,
                 )
         except HTTPError as exc:
-            reason = (
-                "连接码缺少查看当前库存权限" if exc.code == 403 else f"HTTP {exc.code}"
-            )
+            reason = "连接码缺少查看当前库存权限" if exc.code == 403 else f"HTTP {exc.code}"
             progress(context, f"读取 YuanHub 库存失败：{reason}")
         except Exception as exc:
             progress(context, f"读取库存失败：{exc}")
-
-        previous_cloud_counts = stock.counts.copy() if cloud else {}
-        cloud_baselines = stock.baselines.copy() if cloud else {}
-        previously_known = stock.counts.keys() & wanted.keys()
-        ledger = unassigned
-        unassigned.mask_unverified(stock, cloud=cloud)
         if account:
-            history = SweepLedger(directory, account_key)
-            history.import_legacy({account.id})
-            history.mask_unverified(stock, cloud=cloud)
-            if stock.user_id and history.owners.get(binding_key) != stock.user_id:
-                history.owners[binding_key] = stock.user_id
-                history.save()
-            owner = history.owners.get(binding_key)
-            verified_keys = {
-                key for key, user in history.owners.items() if user == owner
-            }
-            device_keys = {
-                key
-                for key, cached in unassigned.local_bindings.items()
-                if cached["id"] == account.id
-                and (not owner or key not in history.owners)
-            }
-            for key in (verified_keys | device_keys) - {binding_key}:
-                SweepLedger(directory / key, account_key).mask_unverified(
-                    stock, cloud=cloud, trust_receipts=key in verified_keys
-                )
-            ledger = SweepLedger(bound_directory, account_key)
-            ledger.mask_unverified(stock, cloud=cloud, trust_receipts=True)
-        if unverified := previously_known - stock.counts.keys():
-            items = "、".join(names[item] for item in sorted(unverified))
-            logger.info(f"【库存保持】{items}的旧读数无法覆盖待核对结算，需要更新盘点")
-        if config["scan_if_missing"] and any(
-            goal.gaps(stock.counts) is None for goal in goals
-        ):
-            logger.info(f"【库存保持】{stock_source}缺少可用读数，开始识别养成背包")
+            history.bind(account, stock.user_id)
+        cloud_baselines = stock.baselines.copy() if cloud else {}
+        original = stock.counts.copy()
+        history.mask(stock, cloud=cloud)
+        if missing := original.keys() - stock.counts.keys():
+            logger.info(
+                f"【库存保持】{'、'.join(names[k] for k in sorted(missing))}的旧读数无法覆盖待核对结算，需要更新盘点"
+            )
+        if config["scan_if_missing"] and any(g.gaps(stock.counts) is None for g in goals):
             try:
                 scanned = scan_backpack(context, target, names)
-                stock_source = (
-                    f"本次养成背包盘点及{stock_source}"
+                if account:
+                    history.observe(scanned, original if cloud else {})
+                source = (
+                    f"本次养成背包盘点及{source}"
                     if stock.counts.keys() - scanned.counts.keys()
                     else "本次养成背包盘点"
                 )
                 stock.counts.update(scanned.counts)
-                stock.baselines.update(scanned.baselines)
-                if account:
-                    ledger.observe(scanned, previous_cloud_counts)
-                if not settings.token and unassigned.local_profile == "scan_required":
-                    unassigned.local_profile = "device_report"
-                    unassigned.local_since = min(scanned.baselines.values()).isoformat()
-                    unassigned.save()
             except Exception as exc:
                 progress(context, f"背包盘点失败：{exc}")
             terminal(context, HOME)
-        logger.info(f"【库存保持】库存来源：{stock_source}")
+        logger.info(f"【库存保持】库存来源：{source}")
         for goal in goals:
             log_inventory(goal, stock.counts, names)
-        train(
-            context,
-            goals,
-            stock,
-            ledger,
-            target,
-            names,
-            upload_settings,
-            cloud_baselines,
+        report_settings = replace(
+            settings, mode=AUTO_UPLOAD_MODE if cloud and account else LOCAL_ONLY_MODE
         )
+        train(context, goals, stock, history, target, names, report_settings, cloud_baselines)
 
 
 @AgentServer.custom_action("InventoryMaintenance")
 class InventoryMaintenance(CustomAction):
-    def run(
-        self, context: Context, argv: CustomAction.RunArg
-    ) -> CustomAction.RunResult:
+    def run(self, context: Context, argv: CustomAction.RunArg) -> CustomAction.RunResult:
         try:
             execute(context, context.get_node_data(ENTRY)["attach"])
             return CustomAction.RunResult(success=True)

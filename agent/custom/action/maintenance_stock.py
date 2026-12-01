@@ -5,15 +5,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sqlite3
+import uuid
 import re
 from codecs import BOM_UTF8
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib import request
 
 from custom.action.inventory_reporting import (
     ACCOUNT_ID_PATTERN,
+    BoundAccount,
     MACHINE_MARKER,
     MAX_COUNT,
     REPORT_END,
@@ -65,9 +68,7 @@ def now() -> datetime:
 
 
 def parse_item_block(path, block, names, reverse) -> Record:
-    fields = dict(
-        s.split("：", 1) for s in block if "：" in s and not s.startswith(" ")
-    )
+    fields = dict(s.split("：", 1) for s in block if "：" in s and not s.startswith(" "))
     markers = [s[len(MACHINE_MARKER) :] for s in block if s.startswith(MACHINE_MARKER)]
     if len(markers) != 1:
         raise ValueError(f"{path.name} 缺少有效库存记录标记")
@@ -118,7 +119,7 @@ def parse_item_block(path, block, names, reverse) -> Record:
     )
 
 
-def report_records(path: Path, names: dict[str, str]):
+def report_records(path: Path, names: dict[str, str], *, record_id: str | None = None):
     """Read only complete item blocks written by append_inventory_report."""
     if not path.is_file():
         return
@@ -127,6 +128,8 @@ def report_records(path: Path, names: dict[str, str]):
     header = REPORT_START.encode()
     footer = REPORT_END.encode()
     item_section = "道具：".encode()
+    requested = json.dumps(record_id).encode() if record_id else None
+    marker = MACHINE_MARKER.encode()
     with path.open("rb") as stream:
         for index, raw in enumerate(stream):
             line = raw.rstrip(b"\r\n")
@@ -135,10 +138,15 @@ def report_records(path: Path, names: dict[str, str]):
             if line == header:
                 block = []
             elif line == footer and block is not None:
-                if item_section in block:
-                    yield parse_item_block(
-                        path, [row.decode("utf-8") for row in block], names, reverse
+                if item_section in block and (
+                    requested is None
+                    or any(line.startswith(marker) and requested in line for line in block)
+                ):
+                    row = parse_item_block(
+                        path, [line.decode("utf-8") for line in block], names, reverse
                     )
+                    if record_id is None or row.id == record_id:
+                        yield row
                 block = None
             elif block is not None:
                 block.append(line)
@@ -162,9 +170,7 @@ def local_stock(
         )
     scoped_paths = profile_paths.copy()
     if not settings.report_filename:
-        scoped_paths.update(
-            root / f"{prefix}.txt" for prefix in ("StockReport", "DailyRewards")
-        )
+        scoped_paths.update(root / f"{prefix}.txt" for prefix in ("StockReport", "DailyRewards"))
     paths = scoped_paths.copy()
     if target.account:
         paths.update(
@@ -176,15 +182,11 @@ def local_stock(
     for path in sorted(paths):
         for row in report_records(path, names):
             if row.owner:
-                matches = (
-                    row.owner == target.account and path.parent == target.rewards.parent
-                )
+                matches = row.owner == target.account and path.parent == target.rewards.parent
             elif row.device_scope:
-                matches = (
-                    row.device_scope == target.device_scope and path in scoped_paths
-                )
+                matches = row.device_scope == target.device_scope and path in scoped_paths
             else:
-                matches = target.account is None and path in profile_paths
+                matches = not settings.token and target.account is None and path in profile_paths
             if not matches or (since is not None and row.time < since):
                 continue
             prior = records.setdefault(row.id, row)
@@ -194,11 +196,7 @@ def local_stock(
     for row in sorted(records.values(), key=lambda r: (r.time, r.kind == "库存快照")):
         stock.receipts.add(row.id)
         if row.kind == "库存快照":
-            values = (
-                dict.fromkeys(names, 0) | row.counts
-                if row.scope == "full"
-                else row.counts
-            )
+            values = dict.fromkeys(names, 0) | row.counts if row.scope == "full" else row.counts
             stock.counts.update(values)
             stock.baselines.update(dict.fromkeys(values, row.time))
         elif row.kind == "奖励增量":
@@ -210,9 +208,7 @@ def local_stock(
     return stock
 
 
-def cloud_stock(
-    account_id: str, settings: UploadSettings, names: dict[str, str]
-) -> Stock:
+def cloud_stock(account_id: str, settings: UploadSettings, names: dict[str, str]) -> Stock:
     req = request.Request(
         settings.base_url + "/open-api/inventory/current?entity_type=item",
         headers={
@@ -251,9 +247,7 @@ def cloud_stock(
             continue
         try:
             listed = (
-                timestamp(item["listed_baseline_at"])
-                if item.get("listed_baseline_at")
-                else None
+                timestamp(item["listed_baseline_at"]) if item.get("listed_baseline_at") else None
             )
         except ValueError:
             continue
@@ -270,132 +264,188 @@ def cloud_stock(
 def maintenance_lock(directory: Path, key: str):
     directory.mkdir(parents=True, exist_ok=True)
     return inventory_file_lock(
-        directory / (SweepLedger.digest(key) + ".lock"),
+        directory / (hashlib.sha256(key.encode()).hexdigest() + ".lock"),
         busy="此账号已有库存保持任务正在执行",
     )
 
 
-@dataclass
-class SweepBatch:
-    id: str
-    started_at: str
-    items: list[str]
-    cloud_baselines: dict[str, str] = field(default_factory=dict)
-    ended_at: str | None = None
-    confirmed: bool = False
+class SweepHistory:
+    """Keep click evidence across runs. TXT files remain the source of local inventory."""
 
+    def __init__(self, directory, device, settings):
+        directory.mkdir(parents=True, exist_ok=True)
+        self.device = device
+        self.service = settings.base_url
+        self.code = settings.connection_key if settings.token else None
+        self.scope = self.code
+        if not self.scope:
+            report = resolve_inventory_report_destination(None, settings.report_filename, directory)
+            self.scope = "file:" + os.path.normcase(report.name)
+        self.account = self.owner = None
+        self.db = sqlite3.connect(directory / "history.sqlite3", timeout=10)
+        if not self.db.execute("PRAGMA user_version").fetchone()[0]:
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                if not self.db.execute("PRAGMA user_version").fetchone()[0]:
+                    self.db.execute("""CREATE TABLE bindings (device, code, account, name, owner,
+                                       seen, PRIMARY KEY (device, code))""")
+                    self.db.execute("""CREATE TABLE evidence (id, item, device, code, account, owner,
+                                       started, ended, baseline, confirmed DEFAULT 0)""")
+                    # Preview builds used several incompatible JSON journals. Keep their files
+                    # for manual import and require a snapshot taken after this upgrade.
+                    if any(
+                        re.fullmatch(r"(?:batches-|checks-)?[a-f0-9]{64}", p.stem)
+                        for p in directory.rglob("*.json")
+                    ):
+                        self.db.execute(
+                            "INSERT INTO evidence (ended) VALUES (?)", (now().isoformat(),)
+                        )
+                    self.db.execute("PRAGMA user_version=1")
 
-class SweepLedger:
-    def __init__(self, directory: Path, key: str):
-        self.directory = directory
-        filename = self.digest(key) + ".json"
-        self.path = directory / ("checks-" + filename)
-        source = (
-            self.path if self.path.exists() else directory / ("batches-" + filename)
-        )
-        data = json.loads(source.read_text("utf-8")) if source.exists() else {}
-        self.batches = {}
-        for entry in data.get("batches", []):
-            if not entry.get("rejected"):
-                batch = SweepBatch(
-                    entry["id"],
-                    entry["started_at"],
-                    entry["items"],
-                    entry.get("cloud_baselines", {}),
-                    entry.get("ended_at") or entry.get("settled_at"),
-                    entry.get("confirmed", False),
+    def close(self):
+        self.db.close()
+
+    def cached_account(self):
+        row = self.db.execute(
+            "SELECT account, name FROM bindings WHERE device=? AND code=?", (self.device, self.code)
+        ).fetchone()
+        return BoundAccount(*row) if row else None
+
+    def bind(self, account, user_id=None):
+        self.account = f"{self.service}\0{account.id}"
+        with self.db:
+            if user_id:
+                self.db.execute(
+                    "UPDATE evidence SET owner=? WHERE code=? AND account=? AND owner IS NULL",
+                    (user_id, self.code, self.account),
                 )
-                self.batches[batch.id] = batch
-        self.cloud_needs_snapshot = data.get("cloud_needs_snapshot", {})
-        self.local_profile = data.get("local_profile", "legacy")
-        self.local_since = data.get("local_since")
-        self.local_bindings = data.get("local_bindings", {})
-        self.owners = data.get("owners", {})
-
-    @staticmethod
-    def digest(key: str) -> str:
-        return hashlib.sha256(key.encode()).hexdigest()
-
-    def save(self):
-        self.directory.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as stream:
-            json.dump(
-                {
-                    "batches": [asdict(batch) for batch in self.batches.values()],
-                    "cloud_needs_snapshot": self.cloud_needs_snapshot,
-                    "local_profile": self.local_profile,
-                    "local_since": self.local_since,
-                    "local_bindings": self.local_bindings,
-                    "owners": self.owners,
-                },
-                stream,
+            prior = self.db.execute(
+                "SELECT owner FROM bindings WHERE code=? AND account=? AND owner IS NOT NULL LIMIT 1",
+                (self.code, account.id),
+            ).fetchone()
+            self.owner = user_id or (prior[0] if prior else None)
+            self.db.execute(
+                "INSERT OR REPLACE INTO bindings VALUES (?,?,?,?,?,?)",
+                (self.device, self.code, account.id, account.name, self.owner, now().isoformat()),
             )
-            stream.flush()
-            os.fsync(stream.fileno())
-        tmp.replace(self.path)
 
-    def import_legacy(self, keys: set[str]):
-        changed = False
-        for key in sorted(keys):
-            path = self.directory / (self.digest(key) + ".json")
-            if not path.exists():
-                continue
-            for item, row in json.loads(path.read_text("utf-8")).items():
-                batch = self.batches.get(row["id"])
-                if batch is None:
-                    batch = SweepBatch(row["id"], row["time"], [])
-                    self.batches[batch.id] = batch
-                if item not in batch.items:
-                    batch.items.append(item)
-                    changed = True
-        if changed:
-            self.save()
+    @property
+    def local_since(self):
+        (value,) = self.db.execute(
+            "SELECT MAX(seen) FROM bindings WHERE device=?", (self.device,)
+        ).fetchone()
+        return timestamp(value) if value else None
 
-    def observe(self, stock: Stock, previous_cloud_counts: dict[str, int]):
-        differences = {
-            item: stock.baselines[item].isoformat()
-            for item, count in stock.counts.items()
-            if previous_cloud_counts.get(item) != count
-        }
-        if differences:
-            self.cloud_needs_snapshot.update(differences)
-            self.save()
-
-    def mask_unverified(
-        self, stock: Stock, *, cloud: bool, trust_receipts: bool = False
-    ):
-        # Holding the run lock establishes an upper bound for an interrupted click.
-        pending = [b for b in self.batches.values() if not b.ended_at]
-        if pending:
-            cutoff = now().isoformat()
-            for batch in pending:
-                batch.ended_at = cutoff
-            self.save()
-
-        if cloud:
-            for item, observed in self.cloud_needs_snapshot.items():
-                baseline = stock.baselines.get(item)
-                if baseline and baseline < timestamp(observed):
-                    stock.counts.pop(item, None)
-        for batch in self.batches.values():
-            effective = timestamp(batch.started_at)
-            effective = effective.replace(
-                microsecond=effective.microsecond // 1000 * 1000
+    def begin(self, items, cloud_baselines):
+        invocation = uuid.uuid4().hex
+        start = now()
+        effective = start.isoformat(timespec="milliseconds")  # Same time as the V2 reward record.
+        rows = (
+            (
+                invocation,
+                item,
+                self.device,
+                self.scope,
+                self.account,
+                self.owner,
+                effective,
+                cloud_baselines[item].isoformat() if item in cloud_baselines else None,
             )
-            cutoff = timestamp(batch.ended_at)
-            for item in batch.items:
-                baseline = stock.baselines.get(item)
-                if baseline is None or baseline > cutoff:
+            for item in items
+        )
+        with self.db:
+            self.db.executemany(
+                """INSERT INTO evidence (id,item,device,code,account,owner,started,baseline)
+                                   VALUES (?,?,?,?,?,?,?,?)""",
+                rows,
+            )
+        return invocation, start
+
+    def finish(self, invocation, *, rejected=False, ended_at=None, confirmed=False):
+        with self.db:
+            if rejected:
+                self.db.execute("DELETE FROM evidence WHERE id=?", (invocation,))
+            else:
+                self.db.execute(
+                    "UPDATE evidence SET ended=?, confirmed=? WHERE id=? AND ended IS NULL",
+                    ((ended_at or now()).isoformat(), confirmed, invocation),
+                )
+
+    def observe(self, scanned, cloud_counts):
+        if not self.account:
+            return
+        rows = (
+            (
+                item,
+                self.device,
+                self.code,
+                self.account,
+                self.owner,
+                scanned.baselines[item].isoformat(),
+            )
+            for item, count in scanned.counts.items()
+            if cloud_counts.get(item) != count
+        )
+        with self.db:
+            self.db.executemany(
+                """INSERT INTO evidence (item,device,code,account,owner,ended)
+                                   VALUES (?,?,?,?,?,?)""",
+                rows,
+            )
+
+    def mask(self, stock, *, cloud):
+        rows = self.db.execute(
+            """SELECT id,item,device,code,account,owner,started,ended,baseline,confirmed
+                                  FROM evidence WHERE device=? OR account=? OR code=? OR device IS NULL""",
+            (self.device, self.account, self.code),
+        ).fetchall()
+        recovered_at = now().isoformat()
+        with self.db:
+            for invocation, item, device, code, account, owner, start, end, original, ack in rows:
+                if item is None:  # One-time upgrade from preview journals of unknown ownership.
+                    for key, clock in stock.baselines.items():
+                        if clock <= timestamp(end):
+                            stock.counts.pop(key, None)
                     continue
-                if not cloud and batch.id in stock.receipts and baseline < effective:
-                    continue
+                same_code = self.code is not None and code == self.code
+                trusted = (
+                    account
+                    and account == self.account
+                    and (same_code or (owner and owner == self.owner))
+                )
+                other_account = account and self.account and account != self.account
+                other_user = owner and self.owner and owner != self.owner
                 if (
-                    cloud
-                    and trust_receipts
-                    and batch.confirmed
-                    and batch.cloud_baselines.get(item) == baseline.isoformat()
-                    and baseline < effective
+                    other_account
+                    or other_user
+                    or (device != self.device and not (trusted or same_code))
                 ):
                     continue
-                stock.counts.pop(item, None)
+                # On one device a user may keep separate local files or separate unverified codes.
+                if (
+                    not account
+                    and not self.account
+                    and code
+                    and code != self.scope
+                    and code.startswith("file:") == self.scope.startswith("file:")
+                ):
+                    continue
+                if end is None:  # The run lock has been reacquired after a hard interruption.
+                    end = recovered_at
+                    self.db.execute(
+                        "UPDATE evidence SET ended=? WHERE id=? AND ended IS NULL",
+                        (end, invocation),
+                    )
+                clock = stock.baselines.get(item)
+                if clock is None:
+                    continue
+                if start is None:  # A local scan disagreed with this cloud snapshot.
+                    if cloud and clock < timestamp(end):
+                        stock.counts.pop(item, None)
+                    continue
+                if clock > timestamp(end):
+                    continue
+                local_receipt = not cloud and f"myshare:{invocation}" in stock.receipts
+                cloud_receipt = cloud and trusted and ack and original == clock.isoformat()
+                if not ((local_receipt or cloud_receipt) and clock < timestamp(start)):
+                    stock.counts.pop(item, None)
