@@ -55,14 +55,14 @@
       "type": "TemplateMatch",
       "param": {
         "template": "bird_mes_able.png",
-        "roi": [538, 1065, 146, 154],
+        "roi": [503, 1043, 215, 196],
         "threshold": 0.92
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target": [526, 1055, 171, 167]
+        "target": [592, 1122, 45, 32]
       }
     },
     "repeat": 20,
@@ -196,14 +196,13 @@
       "type": "OCR",
       "param": {
         "expected": "外出收集中",
-        "roi": [67, 200, 193, 67]
+        "roi": [10, 198, 252, 71]
       }
     },
     "action": {
       "type": "DoNothing",
       "param": {}
-    },
-    "post_delay": 15000
+    }
   },
   "处理小道消息": {
     "recognition": {
@@ -213,7 +212,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target": [526, 1055, 171, 167]
+        "target": [592, 1122, 45, 32]
       }
     },
     "repeat": 5,
