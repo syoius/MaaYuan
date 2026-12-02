@@ -18,6 +18,7 @@ from custom.action.inventory_reporting import (
     append_inventory_report,
     build_exchange_document,
     read_upload_settings,
+    report_device_scope,
     update_upload_status,
     upload_inventory_document,
 )
@@ -138,7 +139,12 @@ def _save_and_upload_stock_snapshot(
         if upload_settings.mode == AUTO_UPLOAD_MODE
         else "仅保存到本地"
     )
-    append_inventory_report(report_path, document, initial_status)
+    append_inventory_report(
+        report_path,
+        document,
+        initial_status,
+        device_scope=None if bound_account else report_device_scope(context, upload_settings),
+    )
     if upload_settings.mode == LOCAL_ONLY_MODE:
         return report_path
 

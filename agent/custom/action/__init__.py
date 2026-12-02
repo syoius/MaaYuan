@@ -20,6 +20,7 @@ from .star_backpack_capture_probe import *
 from .star_full_local_ocr_shadow import *
 from .star_inventory_sync import *
 from .fixed_reward_reporting import *
+from .inventory_maintenance import InventoryMaintenance
 from .experience_book_stock_reporting import *
 from .bird_food import *
 from .agent_info_collector import *
@@ -54,6 +55,7 @@ __all__ = [
     "StarFullLocalOcrShadow",
     "StarInventorySync",
     "FixedRewardReporting",
+    "InventoryMaintenance",
     "ExperienceBookStockReporting",
     "BirdFood1TaskScan",
     "BirdFood4TaskScan",

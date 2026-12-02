@@ -299,11 +299,10 @@ class PagedItemRecognitionSnapshotListTests(unittest.TestCase):
 
     @patch("custom.action.paged_item_recognition.get_bound_account")
     def test_auto_account_lookup_keeps_account_specific_name(self, get_account):
+        from custom.action.inventory_reporting import UploadSettings
+
         get_account.return_value = SimpleNamespace(id="acc_main", name="大号")
-        settings = SimpleNamespace(
-            mode="自动上报",
-            report_filename=None,
-        )
+        settings = UploadSettings("自动上报", "test-code", "https://example.test")
 
         account, path = _resolve_inventory_report_context(
             {"inventory_report_path": "StockReport.txt"},
@@ -313,6 +312,7 @@ class PagedItemRecognitionSnapshotListTests(unittest.TestCase):
 
         self.assertEqual(account.id, "acc_main")
         self.assertEqual(path.name, "DailyRewards-大号-acc_main.txt")
+        self.assertEqual(path.parent.name, settings.bound_directory(Path(".")).name)
 
     def test_static_item_lists_are_disjoint_and_exclude_baijinbi(self):
         self.assertEqual(
