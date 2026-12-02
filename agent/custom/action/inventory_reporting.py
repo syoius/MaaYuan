@@ -20,7 +20,7 @@ AUTH_NODE_NAME = "在线上传认证"
 AUTO_UPLOAD_MODE = "自动上报"
 LOCAL_ONLY_MODE = "仅保存到本地"
 DEFAULT_BASE_URL = "https://api-hub.maayuan.com"
-TOKEN_REQUIRED_HINT = "请在主界面『YuanHub 连接码』里填写"
+TOKEN_REQUIRED_HINT = "请在主界面『YuanHub 连接码』里填写；多开或双修时，可在任务里开启「本任务使用其他连接码」"
 DAILY_TOKEN_REQUIRED_HINT = TOKEN_REQUIRED_HINT
 TOKEN_STORE_PATH = Path(__file__).resolve().parents[3] / "config" / "yuanhub_connection.json"
 IMPORT_PATH = "/open-api/inventory/import"
@@ -137,7 +137,7 @@ def _token_from_mfa_config() -> tuple[set[str], int] | None:
     def collect(value: Any) -> None:
         if isinstance(value, dict):
             data = value.get("data")
-            if value.get("name") in ("连接码", "据点日常-连接码") and isinstance(data, dict):
+            if value.get("name") in ("连接码", "据点日常-连接码", "本任务连接码") and isinstance(data, dict):
                 token = data.get("token")
                 if isinstance(token, str) and token.strip():
                     tokens.add(token.strip())
@@ -187,6 +187,13 @@ def resolve_token(token: str) -> str:
     return _load_remembered_token()
 
 
+def configured_upload_token(attach: dict[str, Any]) -> Any:
+    task_token = attach.get("task_token")
+    if isinstance(task_token, str) and task_token.strip() not in ("", "{token}"):
+        return task_token
+    return attach.get("token", "")
+
+
 def read_upload_settings(
     context: Any, token_required_hint: str = TOKEN_REQUIRED_HINT,
 ) -> UploadSettings:
@@ -206,7 +213,7 @@ def read_upload_settings(
             f"{AUTH_NODE_NAME}.attach.mode 必须为 "
             f"{AUTO_UPLOAD_MODE} 或 {LOCAL_ONLY_MODE}"
         )
-    token = str(attach.get("token", "")).strip()
+    token = str(configured_upload_token(attach)).strip()
     if mode == AUTO_UPLOAD_MODE:
         token = resolve_token(token)
         if not token:
