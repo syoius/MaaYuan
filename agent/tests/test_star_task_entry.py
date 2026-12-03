@@ -28,19 +28,32 @@ class TaskEntryTests(unittest.TestCase):
         current=json.loads((ROOT/'assets/interface.json').read_text(encoding='utf-8'))
         cases=current['option']['百宝箱-模式']['cases']
         self.assertEqual([c['name'] for c in cases],['剧情速读','密探赠礼薅五铢钱','使用兑换码','采集密探信息','自动识别背包','星石背包整理'])
-        self.assertEqual(cases[-1]['option'],['连接码'])
-        self.assertEqual(cases[-1]['pipeline_override'],{'百宝箱启动':{'next':['星石本地OCR-完整背包']}})
+        self.assertEqual(cases[-1]['option'],['星石识别诊断'])
+        self.assertEqual(cases[-1]['pipeline_override'],{'百宝箱启动':{'next':['星石采集启动']}})
         self.assertIn('连接码',current['option'])
+        self.assertTrue(all(resource['option']==['连接码'] for resource in current['resource']))
         self.assertNotIn('同步星石至YuanHub',current['option'])
-        self.assertEqual(len([t for t in current['task'] if t.get('entry')=='百宝箱启动']),1)
+        toolbox = [t for t in current['task'] if t.get('entry')=='百宝箱启动']
+        self.assertEqual(len(toolbox),1)
+        self.assertEqual(toolbox[0]['option'],['百宝箱-模式','本任务使用其他连接码'])
         self.assertFalse(any(t.get('entry')=='星石本地OCR-完整背包' for t in current['task']))
     def test_formal_action_keeps_parameters_and_feedback_channels(self):
         resources = ROOT/'assets/resource'
         for name in ('star_local_ocr_task.json','star_local_ocr_navigation.json'):
             base = json.loads((resources/'base/pipeline'/name).read_text(encoding='utf-8'))
             traditional = json.loads((resources/'zh_tw/pipeline'/name).read_text(encoding='utf-8'))
+            if name == 'star_local_ocr_task.json':
+                for language, nodes in (('base', base), ('zh_tw', traditional)):
+                    attach = nodes['星石本地OCR-完整背包']['attach']
+                    self.assertEqual(attach.pop('resource'), language)
             self.assertEqual(base, traditional)
-        self.assertFalse((resources/'base/pipeline/star_backpack_capture_orchestration.json').exists())
+        for language in ('base','zh_tw'):
+            guide = json.loads((resources/language/'pipeline/star_local_ocr_guide.json').read_text(encoding='utf-8'))
+            self.assertIn('已在星石背包页', guide['星石采集启动']['next'])
+            self.assertEqual(guide['已在星石背包页']['next'], ['星石本地OCR-完整背包'])
+        # The empty overlay replaces the retired node file in older packages.
+        retired = resources/'base/pipeline/star_backpack_capture_orchestration.json'
+        self.assertEqual(json.loads(retired.read_text(encoding='utf-8')), {})
         self.assertEqual({p.name for p in PACKAGED_RUNTIME.iterdir()},
                          {'star_catalog.json','ocr_aliases.json','README.md'})
         node=json.loads((resources/'base/pipeline/star_local_ocr_task.json').read_text(encoding='utf-8'))['星石本地OCR-完整背包']

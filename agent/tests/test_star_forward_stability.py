@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from unittest.mock import patch
 import copy
+import cv2
 import json
 import numpy as np
 import sys
@@ -45,6 +46,25 @@ def owner_for(offsets):
         ocr_backend=SimpleNamespace(geometry=Mock(side_effect=AssertionError('full geometry before settling'))))
     return owner,clock,images[0],motion,Mock(side_effect=prepare),captures
 
+def moving_names(shift):
+    page, _ = synthetic_page()
+    geometry = page['geometry']
+    background = np.full((1280, 720, 3), 28, np.uint8)
+    for card in geometry['cards']:
+        circle = card['circle']
+        circle['radius'] = 56
+        center = circle['centerX'], circle['centerY']
+        cv2.circle(background, center, 50, (130, 42, 68), -1, cv2.LINE_AA)
+        cv2.circle(background, center, 56, (211, 170, 105), 3, cv2.LINE_AA)
+    before, after = background.copy(), background.copy()
+    for i, card in enumerate(geometry['cards']):
+        rect = card['nameRect']
+        x, y = rect['x'] + 8, rect['y'] + 26
+        # Draw the moving glyphs independently of the unchanged rings and page.
+        cv2.putText(before, f"Name{i}", (x, y), cv2.FONT_HERSHEY_SIMPLEX, .55, (240,)*3, 1, cv2.LINE_AA)
+        cv2.putText(after, f"Name{i}", (x, y + shift), cv2.FONT_HERSHEY_SIMPLEX, .55, (240,)*3, 1, cv2.LINE_AA)
+    return geometry, before, after
+
 class NameMotionTests(unittest.TestCase):
     def test_synthetic_name_corners_measure_zero_and_motion(self):
         page,image=synthetic_page()
@@ -52,25 +72,12 @@ class NameMotionTests(unittest.TestCase):
             result=name_motion(image,np.roll(image,dy,axis=0),page['geometry'])
             self.assertTrue(result['reliable']);self.assertAlmostEqual(result['dy'],dy,delta=.3)
     def test_only_names_move_while_public_discs_stay(self):
-        page,image=synthetic_page();after=image.copy()
-        for card in page['geometry']['cards']:
-            r=card['nameRect'];x,y,w,h=[int(r[k]) for k in ('x','y','width','height')]
-            block=image[y:y+h,x:x+w].copy()
-            after[y-5:y+h,x:x+w]=np.median(block.reshape(-1,3),axis=0).astype(np.uint8)
-            after[y-5:y+h-5,x:x+w]=block
-        result=name_motion(image,after,page['geometry'])
+        geometry,image,after=moving_names(-5)
+        result=name_motion(image,after,geometry)
         self.assertTrue(result['reliable']);self.assertAlmostEqual(result['dy'],-5,delta=.3)
     def test_projected_bands_track_only_name_motion(self):
-        page,image=synthetic_page();after=image.copy()
-        for card in page['geometry']['cards']:
-            r=card['nameRect'];x,y,w,h=[int(r[k]) for k in ('x','y','width','height')]
-            block=image[y:y+h,x:x+w].copy()
-            after[y-5:y+h,x:x+w]=np.median(block.reshape(-1,3),axis=0).astype(np.uint8)
-            after[y-5:y+h-5,x:x+w]=block
-        # The synthetic position records store the disc box without a radius.
-        for card in page['geometry']['cards']:
-            card['circle'].setdefault('radius',card['discRect']['width']/2)
-        tracker=NameStability(page['geometry']);first=tracker.prepare(image)
+        geometry,image,after=moving_names(-5)
+        tracker=NameStability(geometry);first=tracker.prepare(image)
         target=tracker.prepare(after,first)
         self.assertIsNotNone(first.name_points)
         result=glyph_motion(first,target)

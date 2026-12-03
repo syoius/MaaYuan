@@ -1026,6 +1026,7 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
                 "upload": False,
                 "commit": True,
                 "output": "MyOperators.json",
+                "min_rarity": 3,
             },
         )
 
@@ -1462,9 +1463,8 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
     def test_active_disc_uses_overview_without_detail_click_or_screenshot(self):
         reader = _AgentInfoReader.__new__(_AgentInfoReader)
         reader.current_page = "disc"
-        image = object()
-        screenshots = []
-        reader.screenshot = lambda: screenshots.append(image) or image
+        reader.screenshot = Mock(return_value=object())
+        reader._sleep_checked = Mock()
         reader.ocr_text = lambda current, roi: (
             "命盘一" if roi == (180, 142, 101, 42)
             else "攻击力大幅提升 生效中" if roi == DISC_CELLS[0][1] else ""
@@ -1473,7 +1473,7 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
 
         result = reader._scan_disc_config(None)
 
-        self.assertEqual(len(screenshots), 1)
+        self.assertEqual(reader.screenshot.call_count, 3)
         self.assertEqual(result["label"], "命盘一")
         self.assertEqual(result["slots"], [
             {"position": DISC_CELLS[0][0], "state": "active", "name": "攻击力大幅提升"}
@@ -1519,9 +1519,10 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
             "discs": [{"ot_name": "坐享其成", "desp": "description one"}],
         }
         reader.operators = {"甘宁": operator}
-        image = object()
-        screenshots = []
-        reader.screenshot = lambda: screenshots.append(image) or image
+        overview, panel = object(), object()
+        reader.screenshot = Mock(side_effect=[overview, overview, overview, panel])
+        reader.poll_interval_ms = 100
+        reader._sleep_checked = Mock()
         calls = []
         detail_ocr = []
 
@@ -1533,7 +1534,9 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
             return ""
 
         def ocr(current, roi):
-            detail_ocr.append(roi)
+            detail_ocr.append((current, roi))
+            if current is overview:
+                return None
             return SimpleNamespace(filtered_results=[
                 SimpleNamespace(text="解锁即获得：description one", box=(100, 930, 300, 30)),
             ])
@@ -1556,8 +1559,8 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
             },
         )
         self.assertEqual(len(calls), 1)
-        self.assertEqual(len(screenshots), 2)
-        self.assertEqual(detail_ocr, [(100, 900, 600, 220)])
+        self.assertEqual(reader.screenshot.call_count, 4)
+        self.assertEqual(detail_ocr, [(overview, (100, 900, 600, 220)), (panel, (100, 900, 600, 220))])
         self.assertNotIn("star_stones", result["slots"][0])
 
     def test_locked_disc_description_ignores_ocr_punctuation(self):

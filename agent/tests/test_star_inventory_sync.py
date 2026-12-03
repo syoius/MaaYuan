@@ -262,8 +262,10 @@ class ExperienceRequestTests(unittest.TestCase):
       raise RuntimeError('backpack identity or selected section changed')
      return image
 
+    uploaded_details = []
     def open_request(request, *, timeout):
      payload = json.loads(request.data)
+     uploaded_details.append(json.loads((a.out/'experience-results.json').read_text(encoding='utf-8')))
      return BytesIO(json.dumps(dict(data=dict(
          status='synced', scan_id=payload['scan_id'], account_id='test', generation=1,
      ))).encode('utf-8'))
@@ -298,7 +300,13 @@ class ExperienceRequestTests(unittest.TestCase):
     self.assertEqual(payload, json.loads((a.out/'inventory-sync.json').read_text(encoding='utf-8')))
     inventory = json.loads((a.out/'inventory.json').read_text(encoding='utf-8'))
     self.assertTrue(inventory['complete'])
-    details = json.loads((a.out/'experience-results.json').read_text(encoding='utf-8'))
+    self.assertEqual(len(uploaded_details), 1)
+    details, = uploaded_details
+    details_path = a.out/'experience-results.json'
+    if warning is None:
+     self.assertFalse(details_path.exists(), 'verified complete sync prunes temporary diagnostic details')
+    else:
+     self.assertEqual(json.loads(details_path.read_text(encoding='utf-8')), details)
     for record in (inventory['experience'], details):
      self.assertEqual({k: record[k+'Count'] for k in expected}, expected)
      self.assertEqual(record['complete'], warning is None)

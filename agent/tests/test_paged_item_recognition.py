@@ -159,41 +159,49 @@ class PagedItemRecognitionFilterTests(unittest.TestCase):
 
     @patch("custom.action.toolbox_diagnostics._BAG_WORKER")
     def test_finish_bag_treats_zero_count_talismans_as_missing(self, worker):
-        session = SimpleNamespace(
-            bag_capture_failed=False,
-            images=[({"index": 0, "role": "bag_page", "roi": [0, 0, 1, 1]}, b"image")],
-            event_id="00000000-0000-0000-0000-000000000001",
-            run_id="00000000-0000-0000-0000-000000000002",
-            occurred_at="2026-11-13T00:00:00+00:00",
-            client={"resource_version": "unknown", "maafw_version": "unknown",
-                    "resource": "base", "resolution": "720x1280"},
-            secrets=[],
+        worker.configure.return_value = 1
+        session = DiagnosticSession(
+            "fixture-token", "https://example.invalid", "images", "base", "inventory_bag_scan"
         )
+        session.observe_bag_page(np.zeros((24, 16, 3), dtype=np.uint8), (2, 4, 12, 16))
+        self.assertEqual(session.client["resolution"], "16x24")
         index_path = Mock()
         index_path.read_bytes.return_value = b"index"
-        for counts, reason in (
-            ((0, 0), "both_missing"),
-            ((0, 1), "fuchuan_missing"),
-            ((1, 0), "tianjifuchuan_missing"),
-            ((1, 1), None),
+        for counts, complete, reason in (
+            ((0, 0), False, "both_missing"),
+            ((0, 1), False, "fuchuan_missing"),
+            ((1, 0), False, "tianjifuchuan_missing"),
+            ((0, 0), True, "both_absent"),
+            ((0, 1), True, "fuchuan_absent"),
+            ((1, 0), True, "tianjifuchuan_absent"),
+            ((1, 1), True, None),
         ):
-            with self.subTest(counts=counts):
+            with self.subTest(counts=counts, complete=complete), patch(
+                "custom.action.toolbox_diagnostics.collect_log", return_value=None
+            ) as log:
                 worker.submit.reset_mock()
-                DiagnosticSession.finish_bag(
-                    session,
+                session.finish_bag(
                     [{"item_id": item_id, "count": count}
                      for item_id, count in zip(("fuchuan", "tianjifuchuan"), counts)],
-                    index_path,
+                    index_path, scan_complete=complete,
                 )
                 worker.submit.assert_called_once()
+                log.assert_called_once_with(session.log_directory, session.started_at, session.secrets, full=True)
+                submitted, (manifest, images, _) = worker.submit.call_args.args
+                self.assertIs(submitted, session)
                 if reason is None:
-                    worker.submit.assert_called_once_with(session)
+                    self.assertEqual(manifest["issues"], [{
+                        "code": "bag_scan_log", "stage": "bag_tab1",
+                        "reason": "completed", "count": 1,
+                    }])
+                    self.assertEqual(images, [])
                 else:
-                    manifest = worker.submit.call_args.args[1][0]
                     self.assertEqual(manifest["issues"], [{
                         "code": "bag_item_missing", "stage": "bag_tab1",
                         "reason": reason, "count": 1,
                     }])
+                    self.assertEqual(manifest["images"], [{"index": 0, "role": "bag_page", "roi": [2, 4, 12, 16]}])
+                    self.assertEqual(images, [session.images[0][1]])
 
     def test_refine_ambiguity_protects_close_candidates_only(self):
         index = SimpleNamespace(
@@ -325,10 +333,11 @@ class PagedItemRecognitionSnapshotListTests(unittest.TestCase):
 
     def test_tab3_2_follows_operator_catalog_and_excludes_sp(self):
         operators = [
-            {"id": "char_001_normal"},
-            {"id": "char_084_chendengsp"},
-            {"id": "char_085_shizimiaosp"},
-            {"id": "char_126_future"},
+            {"id": "char_001_normal", "name": "普通密探"},
+            {"id": "char_084_chendengsp", "name": "陈登·黍王"},
+            {"id": "char_085_shizimiaosp", "name": "史子眇·之影"},
+            {"id": "char_126_future", "name": "已实装密探"},
+            {"id": "char_127_placeholder", "name": " "},
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "operators.json"
@@ -836,10 +845,7 @@ class BagCountResolutionTests(unittest.TestCase):
                 chosen, suspect = self.resolve(readings, page_counts)
                 self.assertEqual(chosen["count"], expected)
                 self.assertEqual(chosen["count_raw"], str(expected))
-                self.assertEqual(suspect["chosen"], expected)
-                self.assertEqual(len(suspect["readings"]), len(readings.split()))
-                if entity_id == "qingtingyan":
-                    self.assertIn("page_conflict", suspect["reasons"])
+                self.assertIsNone(suspect, "resolved threshold noise or truncation is not a diagnostic")
 
     def test_other_production_ambiguities(self):
         cases = (
@@ -885,71 +891,88 @@ class BagCountResolutionTests(unittest.TestCase):
         for entity_id, (expected, page_counts, readings) in cases.items():
             with self.subTest(entity_id=entity_id):
                 chosen, suspect = self.resolve(readings, page_counts)
+                if entity_id == "jinsishan":
+                    self.assertIsNone(chosen, "the recorded pages alone tie on conflicting readings")
+                    self.assertIsNone(suspect["chosen"])
+                    self.assertEqual(suspect["reasons"], ["count_unresolved", "threshold_disagree", "page_conflict"])
+                    self.assertEqual(len(suspect["readings"]), len(readings.split()))
+                    # Supply a separate confirming page; the correct ground truth is still 6981.
+                    chosen, suspect = self.resolve(
+                        readings + " p3:6981/6981/primary/0.80", {**page_counts, 3: 6981}
+                    )
+                    self.assertEqual(suspect["reasons"], ["page_conflict"])
+                    self.assertEqual(suspect["chosen"], expected)
+                    self.assertEqual(len(suspect["readings"]), len(readings.split()) + 1)
+                else:
+                    self.assertIsNone(suspect, "a resolved truncation must not be reported as a conflict")
                 self.assertEqual(chosen["count"], expected)
                 self.assertEqual(chosen["count_raw"], str(expected))
-                self.assertEqual(suspect["chosen"], expected)
-                self.assertEqual(len(suspect["readings"]), len(readings.split()))
                 if entity_id in ("jizhi", "jinsishan"):
-                    self.assertIn("page_conflict", suspect["reasons"])
                     self.assertEqual(chosen["_source_page"], max(page_counts) + 1)
 
-    def test_length_then_primary_frequency_then_non_edge_then_frequency_then_score(self):
+    def test_page_support_then_non_edge_then_quality_break_clean_ties(self):
         cases = (
-            (12, "p0:12/12/primary/0.8 p0:12/12/fallback/0.8 "
+            (34, "p0:12/12/primary/0.8 p0:12/12/fallback/0.8 "
              "p1:34/34/fallback/0.95 p1:34/34/fallback/0.95", (0,)),
             (34, "p0:12/12/primary/0.95 p0:12/12/fallback/0.95 "
              "p1:34/34/primary/0.8 p1:34/34/fallback/0.8", (0,)),
-            (345, "p0:12/12/primary/0.95 p0:12/12/fallback/0.95 "
+            (12, "p0:12/12/primary/0.95 p0:12/12/fallback/0.95 "
              "p1:345/345/primary/0.8 p1:345/345/fallback/0.8", ()),
             (34, "p0:12/12/primary/0.8 p0:12/12/fallback/0.8 "
              "p1:34/34/primary/0.95 p1:34/34/fallback/0.95", ()),
-            (345, "p0:345/345/primary/0.8 p0:345/345/fallback/0.8 "
+            (12, "p0:345/345/primary/0.8 p0:345/345/fallback/0.8 "
              "p1:12/12/primary/0.95 p1:12/12/primary/0.95", (0,)),
             (34, "p0:12/12/primary/0.95 p0:12/12/fallback/0.95 p0:12/12/fallback/0.95 "
              "p1:34/34/primary/0.8 p1:34/34/fallback/0.8", (0,)),
-            (12, "p0:12/12/primary/0.8 p0:12/12/fallback/0.8 p0:12/12/fallback/0.8 "
+            (34, "p0:12/12/primary/0.8 p0:12/12/fallback/0.8 p0:12/12/fallback/0.8 "
              "p1:34/34/primary/0.95 p1:34/34/fallback/0.95", ()),
         )
         for expected, readings, edge_pages in cases:
             with self.subTest(expected=expected, edge_pages=edge_pages):
                 chosen, suspect = self.resolve(readings, {0: 12, 1: expected}, edge_pages)
                 self.assertEqual(chosen["count"], expected)
-                if edge_pages:
-                    self.assertNotIn("edge_zone", suspect["reasons"])
+                self.assertEqual(suspect["chosen"], expected)
+                self.assertEqual(suspect["reasons"], ["page_conflict"])
 
-    def test_no_qualified_primary_keeps_previous_support_rule(self):
+    def test_unique_qualified_fallback_does_not_need_weak_primary(self):
         chosen, suspect = self.resolve(
             "p1:4/4/primary/0.573 p1:1/1/fallback/0.881 p1:1/1/fallback/0.987", {1: 4},
         )
         self.assertEqual(chosen["count"], 1)
         self.assertEqual(chosen["count_score"], 0.987)
-        self.assertEqual(suspect["reasons"], ["threshold_disagree"])
+        self.assertIsNone(suspect)
 
-    def test_unconfirmed_or_disagreeing_low_score_candidates_are_omitted(self):
+    def test_qualified_fallback_wins_only_against_unqualified_readings(self):
         cases = (
-            "p0:undefined/9/primary/0.4 p0:12/12/fallback/0.8",
-            "p0:undefined//primary/0.4 p0:12/12/fallback/0.8",
-            "p0:12/12/primary/0.699 p0:34/34/fallback/0.699",
-        )
-        for readings in cases:
-            with self.subTest(readings=readings):
-                chosen, _ = self.resolve(readings, {0: 12})
-                self.assertIsNone(chosen)
-
-    def test_low_score_consensus_requires_a_nonempty_primary(self):
-        cases = (
-            (574, "p0:574/574/primary/0.65 p0:574/574/fallback/0.66 "
-             "p0:574/574/fallback/0.68"),
-            (None, "p0:574/574/primary/0.65 p0:74/74/fallback/0.66"),
-            (574, "p0:574/574/primary/0.65"),
-            (574, "p0:574/574/primary/0.65 p0:undefined/74/fallback/0.66"),
-            (None, "p0:undefined/574/primary/0.65 p0:574/574/fallback/0.66"),
-            (None, "p0:undefined//primary/0.65 p0:undefined//fallback/0.66"),
+            (12, "p0:undefined/9/primary/0.4 p0:12/12/fallback/0.8"),
+            (12, "p0:undefined//primary/0.4 p0:12/12/fallback/0.8"),
+            (None, "p0:12/12/primary/0.699 p0:34/34/fallback/0.699"),
         )
         for expected, readings in cases:
             with self.subTest(readings=readings):
-                chosen, _ = self.resolve(readings, {0: 574})
-                self.assertEqual(chosen["count"] if chosen is not None else None, expected)
+                chosen, suspect = self.resolve(readings, {0: 12})
+                if expected is None:
+                    self.assertIsNone(chosen)
+                    self.assertEqual(suspect["reasons"], ["count_unresolved"])
+                else:
+                    self.assertEqual(chosen["count"], expected)
+                    self.assertIsNone(suspect)
+
+    def test_unqualified_thresholds_never_confirm_a_count(self):
+        cases = (
+            "p0:574/574/primary/0.65 p0:574/574/fallback/0.66 p0:574/574/fallback/0.68",
+            "p0:574/574/primary/0.65 p0:74/74/fallback/0.66",
+            "p0:574/574/primary/0.65",
+            "p0:574/574/primary/0.65 p0:undefined/74/fallback/0.66",
+            "p0:undefined/574/primary/0.65 p0:574/574/fallback/0.66",
+            "p0:undefined//primary/0.65 p0:undefined//fallback/0.66",
+        )
+        for readings in cases:
+            with self.subTest(readings=readings):
+                chosen, suspect = self.resolve(readings, {0: 574})
+                self.assertIsNone(chosen)
+                self.assertEqual(suspect["reasons"], ["count_unresolved"])
+                self.assertEqual(len(suspect["readings"]), len(readings.split()))
 
     def test_single_primary_is_accepted_at_score_boundary_and_keeps_edge_reason(self):
         chosen, suspect = self.resolve("p0:0/0/primary/0.70", {0: 0}, (0,))
@@ -1097,7 +1120,7 @@ class CountBinaryFallbackTests(unittest.TestCase):
             None,
             np.zeros((1, 1, 3), dtype=np.uint8),
             (0.0, 0.0),
-            {"count_binary_fallback_thresholds": [170, 175]},
+            {"count_binary_threshold": 165, "count_binary_fallback_thresholds": [170, 175]},
         )
 
         self.assertEqual(result[:3], (356, 0.835, "356"))

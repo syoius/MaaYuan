@@ -324,7 +324,9 @@ class GrowthFilterTests(unittest.TestCase):
         reader._prepare_growth_filter.assert_not_called()
         reader._collect_and_publish.assert_not_called()
         reader._wait_for_operator_form.assert_not_called()
-        diagnostic.assert_not_called()
+        diagnostic.assert_called_once_with(
+            reader._toolbox_diagnostics, "issue", "navigation_failed", "navigation", reason="form_switch_failed"
+        )
         log.bind.assert_called_with(console=False)
         self.assertIn("SP 形态切换无响应，跳过", log.bind.return_value.warning.call_args.args[0])
 
@@ -370,7 +372,9 @@ class GrowthFilterTests(unittest.TestCase):
                 self.assertEqual(reader._prepare_growth_filter.call_count, 0 if exact else 1)
                 reader._collect_and_publish.assert_not_called()
                 reader._run_task.assert_called_once_with("密探信息采集-切换形态")
-                diagnostic.assert_not_called()
+                diagnostic.assert_called_once_with(
+                    reader._toolbox_diagnostics, "issue", "navigation_failed", "navigation", reason="form_switch_failed"
+                )
 
     def test_locked_sp_dismissal_does_not_skip_identity_confirmation_failure(self):
         reader = self.reader()
