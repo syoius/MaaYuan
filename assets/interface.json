@@ -705,7 +705,9 @@
           "name": "发送诊断截图（仅星石列表区域）",
           "pipeline_override": {
             "星石本地OCR-完整背包": {
-              "attach": { "star_scan_diagnostics": "images" }
+              "attach": {
+                "star_scan_diagnostics": "images"
+              }
             }
           }
         },
@@ -713,7 +715,9 @@
           "name": "关闭",
           "pipeline_override": {
             "星石本地OCR-完整背包": {
-              "attach": { "star_scan_diagnostics": "off" }
+              "attach": {
+                "star_scan_diagnostics": "off"
+              }
             }
           }
         }
@@ -728,14 +732,20 @@
           "name": "发送诊断截图（仅物品格区域）",
           "pipeline_override": {
             "背包识别诊断配置": {
-              "attach": { "bag_scan_diagnostics": "images" }
+              "attach": {
+                "bag_scan_diagnostics": "images"
+              }
             }
           }
         },
         {
           "name": "关闭",
           "pipeline_override": {
-            "背包识别诊断配置": { "attach": { "bag_scan_diagnostics": "off" } }
+            "背包识别诊断配置": {
+              "attach": {
+                "bag_scan_diagnostics": "off"
+              }
+            }
           }
         }
       ]
@@ -748,14 +758,20 @@
         {
           "name": "关闭",
           "pipeline_override": {
-            "背包调试截图配置": { "attach": { "debug_page_dir": "" } }
+            "背包调试截图配置": {
+              "attach": {
+                "debug_page_dir": ""
+              }
+            }
           }
         },
         {
           "name": "保存每页截图和读数到 debug/bag-count",
           "pipeline_override": {
             "背包调试截图配置": {
-              "attach": { "debug_page_dir": "debug/bag-count" }
+              "attach": {
+                "debug_page_dir": "debug/bag-count"
+              }
             }
           }
         }
@@ -769,14 +785,20 @@
         {
           "name": "关闭",
           "pipeline_override": {
-            "密探采集诊断配置": { "attach": { "toolbox_diagnostics": "off" } }
+            "密探采集诊断配置": {
+              "attach": {
+                "toolbox_diagnostics": "off"
+              }
+            }
           }
         },
         {
           "name": "发送脱敏诊断",
           "pipeline_override": {
             "密探采集诊断配置": {
-              "attach": { "toolbox_diagnostics": "summary" }
+              "attach": {
+                "toolbox_diagnostics": "summary"
+              }
             }
           }
         },
@@ -784,7 +806,9 @@
           "name": "发送脱敏诊断和图片",
           "pipeline_override": {
             "密探采集诊断配置": {
-              "attach": { "toolbox_diagnostics": "images" }
+              "attach": {
+                "toolbox_diagnostics": "images"
+              }
             }
           }
         }
@@ -798,13 +822,21 @@
         {
           "name": "普通模式",
           "pipeline_override": {
-            "密探采集扫描模式配置": { "attach": { "scan_mode": "normal" } }
+            "密探采集扫描模式配置": {
+              "attach": {
+                "scan_mode": "normal"
+              }
+            }
           }
         },
         {
           "name": "增强模式",
           "pipeline_override": {
-            "密探采集扫描模式配置": { "attach": { "scan_mode": "enhanced" } }
+            "密探采集扫描模式配置": {
+              "attach": {
+                "scan_mode": "enhanced"
+              }
+            }
           }
         }
       ]
@@ -817,22 +849,46 @@
         {
           "name": "全部密探（从首位开始）",
           "pipeline_override": {
-            "密探采集单人配置": { "attach": { "scan_single": false } },
-            "密探采集起点配置": { "attach": { "start_from_current": false } }
+            "密探采集单人配置": {
+              "attach": {
+                "scan_single": false
+              }
+            },
+            "密探采集起点配置": {
+              "attach": {
+                "start_from_current": false
+              }
+            }
           }
         },
         {
           "name": "从当前密探开始",
           "pipeline_override": {
-            "密探采集单人配置": { "attach": { "scan_single": false } },
-            "密探采集起点配置": { "attach": { "start_from_current": true } }
+            "密探采集单人配置": {
+              "attach": {
+                "scan_single": false
+              }
+            },
+            "密探采集起点配置": {
+              "attach": {
+                "start_from_current": true
+              }
+            }
           }
         },
         {
           "name": "仅当前一位",
           "pipeline_override": {
-            "密探采集单人配置": { "attach": { "scan_single": true } },
-            "密探采集起点配置": { "attach": { "start_from_current": false } }
+            "密探采集单人配置": {
+              "attach": {
+                "scan_single": true
+              }
+            },
+            "密探采集起点配置": {
+              "attach": {
+                "start_from_current": false
+              }
+            }
           }
         }
       ]
@@ -845,19 +901,31 @@
         {
           "name": "全部密探",
           "pipeline_override": {
-            "密探采集稀有度配置": { "attach": { "min_rarity": 3 } }
+            "密探采集稀有度配置": {
+              "attach": {
+                "min_rarity": 3
+              }
+            }
           }
         },
         {
           "name": "跳过蓝卡",
           "pipeline_override": {
-            "密探采集稀有度配置": { "attach": { "min_rarity": 4 } }
+            "密探采集稀有度配置": {
+              "attach": {
+                "min_rarity": 4
+              }
+            }
           }
         },
         {
           "name": "仅金卡",
           "pipeline_override": {
-            "密探采集稀有度配置": { "attach": { "min_rarity": 5 } }
+            "密探采集稀有度配置": {
+              "attach": {
+                "min_rarity": 5
+              }
+            }
           }
         }
       ]
@@ -870,8 +938,16 @@
         {
           "name": "No",
           "pipeline_override": {
-            "密探采集扫描模式配置": { "attach": { "scan_mode": "enhanced" } },
-            "密探采集重试配置": { "attach": { "max_retries": 2 } }
+            "密探采集扫描模式配置": {
+              "attach": {
+                "scan_mode": "enhanced"
+              }
+            },
+            "密探采集重试配置": {
+              "attach": {
+                "max_retries": 2
+              }
+            }
           }
         },
         {
@@ -888,37 +964,61 @@
         {
           "name": "0",
           "pipeline_override": {
-            "密探采集重试配置": { "attach": { "max_retries": 0 } }
+            "密探采集重试配置": {
+              "attach": {
+                "max_retries": 0
+              }
+            }
           }
         },
         {
           "name": "1",
           "pipeline_override": {
-            "密探采集重试配置": { "attach": { "max_retries": 1 } }
+            "密探采集重试配置": {
+              "attach": {
+                "max_retries": 1
+              }
+            }
           }
         },
         {
           "name": "2",
           "pipeline_override": {
-            "密探采集重试配置": { "attach": { "max_retries": 2 } }
+            "密探采集重试配置": {
+              "attach": {
+                "max_retries": 2
+              }
+            }
           }
         },
         {
           "name": "3",
           "pipeline_override": {
-            "密探采集重试配置": { "attach": { "max_retries": 3 } }
+            "密探采集重试配置": {
+              "attach": {
+                "max_retries": 3
+              }
+            }
           }
         },
         {
           "name": "4",
           "pipeline_override": {
-            "密探采集重试配置": { "attach": { "max_retries": 4 } }
+            "密探采集重试配置": {
+              "attach": {
+                "max_retries": 4
+              }
+            }
           }
         },
         {
           "name": "5",
           "pipeline_override": {
-            "密探采集重试配置": { "attach": { "max_retries": 5 } }
+            "密探采集重试配置": {
+              "attach": {
+                "max_retries": 5
+              }
+            }
           }
         }
       ]
@@ -930,13 +1030,21 @@
         {
           "name": "代号鸢",
           "pipeline_override": {
-            "密探采集游戏版本配置": { "attach": { "game": "代号鸢" } }
+            "密探采集游戏版本配置": {
+              "attach": {
+                "game": "代号鸢"
+              }
+            }
           }
         },
         {
           "name": "如鸢",
           "pipeline_override": {
-            "密探采集游戏版本配置": { "attach": { "game": "如鸢" } }
+            "密探采集游戏版本配置": {
+              "attach": {
+                "game": "如鸢"
+              }
+            }
           }
         }
       ]
@@ -951,9 +1059,16 @@
           "option": ["密探采集本地文件名"],
           "pipeline_override": {
             "密探采集上报配置": {
-              "attach": { "upload": false, "commit": true }
+              "attach": {
+                "upload": false,
+                "commit": true
+              }
             },
-            "在线上传认证": { "attach": { "mode": "仅保存到本地" } }
+            "在线上传认证": {
+              "attach": {
+                "mode": "仅保存到本地"
+              }
+            }
           }
         },
         {
@@ -961,12 +1076,21 @@
           "option": ["仅更新养成中的密探", "帮助改进百宝箱"],
           "pipeline_override": {
             "密探采集上报配置": {
-              "attach": { "upload": true, "commit": true }
+              "attach": {
+                "upload": true,
+                "commit": true
+              }
             },
             "密探采集本地文件配置": {
-              "attach": { "output": "YuanHubMyBox.json" }
+              "attach": {
+                "output": "YuanHubMyBox.json"
+              }
             },
-            "在线上传认证": { "attach": { "mode": "自动上报" } }
+            "在线上传认证": {
+              "attach": {
+                "mode": "自动上报"
+              }
+            }
           }
         }
       ]
@@ -998,13 +1122,21 @@
         {
           "name": "No",
           "pipeline_override": {
-            "密探采集养成筛选配置": { "attach": { "active_only": false } }
+            "密探采集养成筛选配置": {
+              "attach": {
+                "active_only": false
+              }
+            }
           }
         },
         {
           "name": "Yes",
           "pipeline_override": {
-            "密探采集养成筛选配置": { "attach": { "active_only": true } }
+            "密探采集养成筛选配置": {
+              "attach": {
+                "active_only": true
+              }
+            }
           }
         }
       ]
@@ -9857,6 +9989,9 @@
           "pipeline_override": {
             "抄作业战斗胜利": {
               "next": ["抄作业结束"]
+            },
+            "抄作业战斗胜利-洞窟": {
+              "next": ["抄作业结束"]
             }
           }
         },
@@ -9865,6 +10000,9 @@
           "pipeline_override": {
             "抄作业结束": {
               "next": ["抄作业胜利后继续"]
+            },
+            "抄作业战斗胜利-洞窟": {
+              "next": ["抄作业继续关卡-洞窟-选择等级"]
             }
           }
         }
@@ -10015,7 +10153,9 @@
               "next": ["密探信息采集启动"]
             },
             "密探采集对比模式配置": {
-              "attach": { "name_compare": false }
+              "attach": {
+                "name_compare": false
+              }
             }
           }
         },
@@ -13921,14 +14061,30 @@
         }
       ],
       "pipeline_override": {
-        "找菜翻到顶部开始": { "repeat": "{找菜翻页次数}" },
-        "饮品菜单-翻到最底部1": { "repeat": "{找菜翻页次数}" },
-        "饮品菜单-翻到最底部2": { "repeat": "{找菜翻页次数}" },
-        "烧烤菜单-翻到最顶部1": { "repeat": "{找菜翻页次数}" },
-        "烧烤菜单-翻到最顶部2": { "repeat": "{找菜翻页次数}" },
-        "烧烤菜单-翻到最顶部3": { "repeat": "{找菜翻页次数}" },
-        "烧烤菜单-翻到最顶部4": { "repeat": "{找菜翻页次数}" },
-        "烧烤菜单-翻到最顶部5": { "repeat": "{找菜翻页次数}" }
+        "找菜翻到顶部开始": {
+          "repeat": "{找菜翻页次数}"
+        },
+        "饮品菜单-翻到最底部1": {
+          "repeat": "{找菜翻页次数}"
+        },
+        "饮品菜单-翻到最底部2": {
+          "repeat": "{找菜翻页次数}"
+        },
+        "烧烤菜单-翻到最顶部1": {
+          "repeat": "{找菜翻页次数}"
+        },
+        "烧烤菜单-翻到最顶部2": {
+          "repeat": "{找菜翻页次数}"
+        },
+        "烧烤菜单-翻到最顶部3": {
+          "repeat": "{找菜翻页次数}"
+        },
+        "烧烤菜单-翻到最顶部4": {
+          "repeat": "{找菜翻页次数}"
+        },
+        "烧烤菜单-翻到最顶部5": {
+          "repeat": "{找菜翻页次数}"
+        }
       }
     },
     "烤串是否只运行一次": {
