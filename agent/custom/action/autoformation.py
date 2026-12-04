@@ -568,21 +568,71 @@ class AutoFormation(CustomAction):
             return None
         return filtered[0]
 
-    def _load_plan(self, resource_root: Path) -> Optional[Dict]:
+    def _resolve_plan_cache(self, resource_root: Path) -> Optional[Path]:
         pipeline_dir = resource_root / "pipeline" / "copilot"
         filename = self._pick_copilot_filename(pipeline_dir)
         if not filename:
             logger.error("无法确定 copilot 方案文件")
             return None
 
-        cache_file = resource_root.parent / "copilot-cache" / filename
-        logger.info(f"读取编队方案: {cache_file.resolve()}")
-        if not cache_file.exists():
-            logger.error(f"未找到 copilot 缓存: {cache_file}")
+        cache_dir = (resource_root.parent / "copilot-cache").resolve()
+        with (pipeline_dir / filename).open(encoding="utf-8-sig") as active_file:
+            pipeline = json.load(active_file)
+
+        if "MaaYuanCopilotSource" in pipeline:
+            source = pipeline["MaaYuanCopilotSource"]
+            attach = source.get("attach") if isinstance(source, dict) else None
+            recorded_path = attach.get("cache_path") if isinstance(attach, dict) else None
+            if not isinstance(recorded_path, str) or not recorded_path:
+                logger.error("已激活作业的缓存路径无效，请重新激活")
+                return None
+            relative_path = Path(recorded_path)
+            cache_file = (cache_dir / relative_path).resolve()
+            if (
+                relative_path.anchor
+                or ".." in relative_path.parts
+                or relative_path.name != filename
+                or not cache_file.is_relative_to(cache_dir)
+            ):
+                logger.error("已激活作业的缓存路径无效，请重新激活")
+                return None
+            if not cache_file.is_file():
+                logger.error(f"未找到已激活作业的缓存: {cache_file}，请重新激活")
+                return None
+            return cache_file
+
+        matches = []
+        for candidate in cache_dir.rglob("*.json"):
+            relative_path = candidate.relative_to(cache_dir)
+            if (
+                candidate.name == filename
+                and "_invalid" not in relative_path.parts[:-1]
+                and candidate.is_file()
+                and candidate.resolve().is_relative_to(cache_dir)
+            ):
+                matches.append(candidate)
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            paths = "、".join(str(path.relative_to(cache_dir)) for path in sorted(matches))
+            logger.error(f"找到多个同名作业: {paths}，本次将跳过自动编队。使用自动编队请确保作业库中没有同名作业（根目录和各作业集）。")
+        else:
+            logger.error(f"未找到 copilot 缓存: {cache_dir / filename}")
+        return None
+
+    def _load_plan(self, resource_root: Path) -> Optional[Dict]:
+        try:
+            cache_file = self._resolve_plan_cache(resource_root)
+        except (OSError, ValueError, RuntimeError):
+            logger.exception("无法读取已激活作业的缓存路径，请重新激活")
+            return None
+        if cache_file is None:
             return None
 
+        logger.info(f"读取编队方案: {cache_file.resolve()}")
+
         try:
-            with open(cache_file, "r", encoding="utf-8") as f:
+            with open(cache_file, "r", encoding="utf-8-sig") as f:
                 data = json.load(f)
             opers = data.get("opers", [])
             if not isinstance(opers, list) or not opers:
@@ -606,7 +656,7 @@ class AutoFormation(CustomAction):
                     operator.get("subProf") if operator else None
                 )
             data["opers_num"] = len(opers)
-            data["filename"] = filename
+            data["filename"] = cache_file.name
             return data
         except Exception:
             logger.exception(f"加载 copilot 缓存失败: {cache_file}")
@@ -1101,32 +1151,11 @@ class DiscChecker(CustomAction):
         return SequenceMatcher(None, need, effect).ratio()
 
     def _ensure_plan(self, argv: CustomAction.RunArg) -> Dict:
-        """若未缓存方案则尝试按 AutoFormation 逻辑生成。"""
+        """按当前激活的作业读取命盘方案。"""
         params = _safe_parse_json(
             getattr(argv, "custom_action_param", None), "DiscChecker"
         )
         resource_hint_lower = str(params.get("resource", "") or "").strip().lower()
-
-        plan = (
-            AutoFormation.get_last_plan()
-            if hasattr(AutoFormation, "get_last_plan")
-            else {}
-        )
-        if plan:
-            last_res_lower = getattr(AutoFormation, "_last_resource", "").lower()
-            if (
-                resource_hint_lower
-                and last_res_lower
-                and resource_hint_lower != last_res_lower
-            ):
-                AutoFormation._last_plan = {}
-                AutoFormation._last_resource = ""
-                plan = {}
-            else:
-                self._resource_lang = getattr(
-                    AutoFormation, "_last_resource_lang", "zh-cn"
-                )
-                return plan
 
         try:
             af = AutoFormation()
