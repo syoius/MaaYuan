@@ -2558,7 +2558,8 @@ class _AgentInfoReader:
         )
         exchange_records = self._load_records() if resume_enabled else []
         origin_key: Optional[str] = None
-        for _ in range(self.max_operators):
+        scan_limit = 0 if self.params.get("scan_single") else self.params.get("scan_limit", 0)
+        for _ in range(min(self.max_operators, scan_limit) if scan_limit else self.max_operators):
             logger.bind(console=False).info(f"AgentInfoCollector: 开始读取第 {_ + 1} 位密探")
             attempt = 0
             key = None
@@ -2608,6 +2609,9 @@ class _AgentInfoReader:
                     raise
 
             if completed_circle or self.params.get("scan_single", False):
+                break
+            if _ + 1 == scan_limit:
+                logger.info(f"已扫描 {scan_limit} 位密探，按设定停止扫描")
                 break
 
             try:
@@ -3070,6 +3074,7 @@ class AgentInfoCollector(CustomAction):
             ("密探采集本地文件配置", ("output",)),
             ("密探采集单人配置", ("scan_single",)),
             ("密探采集起点配置", ("start_from_current",)),
+            ("密探采集数量配置", ("scan_limit",)),
             ("密探采集重试配置", ("max_retries",)),
             ("密探采集养成筛选配置", ("active_only",)),
             ("密探采集稀有度配置", ("min_rarity",)),
@@ -3088,6 +3093,15 @@ class AgentInfoCollector(CustomAction):
             logger.bind(console=False).warning(f"AgentInfoCollector: 非法 min_rarity={min_rarity!r}，按 3 处理")
             min_rarity = 3
         params["min_rarity"] = min_rarity
+        raw_scan_limit = params.get("scan_limit", 0)
+        try:
+            scan_limit = int(raw_scan_limit) if type(raw_scan_limit) in (int, str) else -1
+        except ValueError:
+            scan_limit = -1
+        if scan_limit < 0:
+            logger.bind(console=False).warning(f"AgentInfoCollector: 非法 scan_limit={raw_scan_limit!r}，按 0 处理")
+            scan_limit = 0
+        params["scan_limit"] = scan_limit
         reader = None
         settings = None
         diagnostics = start_diagnostics(context, params)
@@ -3104,6 +3118,8 @@ class AgentInfoCollector(CustomAction):
                 success = _AgentInfoReader(context, params).run_name_comparison()
                 return CustomAction.RunResult(success=success)
             scan_range = "当前密探" if params.get("scan_single") else "从当前密探开始" if params.get("start_from_current") else "全部密探"
+            if scan_limit and not params.get("scan_single"):
+                scan_range += f"，前 {scan_limit} 位"
             if params.get("active_only"):
                 scan_range += "，仅养成中密探"
             if min_rarity > 3:

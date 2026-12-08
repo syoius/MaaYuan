@@ -118,6 +118,17 @@ class GrowthFilterTests(unittest.TestCase):
         reader.click.assert_not_called()
         reader._seek_first_operator.assert_not_called()
 
+    def test_scan_limit_counts_filtered_positions_and_stops_before_next(self):
+        reader = self.reader()
+        reader.params.update(scan_limit=2, start_from_current=True)
+        reader.params["growth_states"]["b"] = "skip"
+
+        self.assertTrue(reader.run())
+        self.assertEqual(reader._read_main.call_count, 2)
+        reader._move_operator.assert_called_once()
+        reader._seek_first_operator.assert_not_called()
+        reader.collect_current_from_main.assert_not_called()
+
     def test_next_operator_timeout_is_failure_even_with_saved_records(self):
         reader = self.reader()
         reader.params["active_only"] = False
