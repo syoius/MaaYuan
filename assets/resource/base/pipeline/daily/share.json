@@ -46,10 +46,12 @@
     "action": {
       "type": "Click",
       "param": {
-        "target": [336, 1124, 37, 38]
+        "target": [353, 1130, 15, 24]
       }
     },
     "timeout": 3000,
+    "post_delay": 100,
+    "rate_limit": 200,
     "next": ["确认分享结果"],
     "on_error": ["赠送密探礼物启动", "start_小道消息", "领取密探特训奖励启动"]
   },
@@ -57,7 +59,8 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "分享失败"
+        "expected": "分享失败",
+        "roi": [67, 431, 581, 329]
       }
     },
     "action": {
