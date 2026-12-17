@@ -13,6 +13,19 @@ class WhaleFarmTest(unittest.TestCase):
         module = Path(__file__).resolve().parents[1] / "custom/action/whale_farm.py"
         cls.action = runpy.run_path(str(module))["WhaleFarm"]()
 
+    def test_jade_limit_requires_warning_and_confirm(self):
+        helpers = self.action.run.__globals__
+        choose = helpers["choose"]
+        warning = helpers["ref"]("jade_limit")
+        expected = ("确认玉璧残片上限", 485, 742)
+        self.assertEqual(choose(warning), expected)
+        self.assertEqual(choose(warning, "鲸骨归墟"), expected)
+        self.assertNotEqual(choose(warning, "商店"), expected)
+        for rows in (slice(548, 607), slice(722, 765)):
+            partial = warning.copy()
+            partial[rows] = 0
+            self.assertIsNone(choose(partial))
+
     def simulate(self, rounds, screens, stopping=False):
         ctl = Mock()
         ctl.post_screencap.return_value.wait.return_value.get.return_value.shape = (

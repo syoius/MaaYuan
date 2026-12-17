@@ -49,6 +49,14 @@ def route_priority(name):
 
 
 def choose(a, previous=None):
+    # Only accept the shard cap warning at entry or when resuming on that dialog.
+    if (
+        previous in (None, "鲸骨归墟", "确认玉璧残片上限")
+        and hit(a, "jade_limit", 95, 548, 532, 59, 0.88)
+        and hit(a, "jade_limit", 382, 722, 209, 43, 0.85)
+    ):
+        return "确认玉璧残片上限", 485, 742
+
     # Always select the left card first, even when a choice is already highlighted.
     if (
         c.matchTemplate(
