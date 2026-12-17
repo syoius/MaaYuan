@@ -580,6 +580,26 @@
       ]
     },
     {
+      "name": "🏯 杳杳重楼行",
+      "entry": "重楼刷取",
+      "description": "可从活动列表启动，也可接管进行中的运筹。请先手动完成新手引导并准备好编队，任务会开启自动战斗。\n\n默认在助祭台和酎金市直接退出，不消耗封泥升级旧宅卷宗。通关魂瓶倾夜·肆后解锁天狗啮晷和星刻错行。\n\n地图节点识别不准时，可在高级设置中调整识别精度（0～100）。漏点高亮节点可调低，误点灰色节点可调高。",
+      "option": [
+        "重楼-刷哪层",
+        "重楼-指定驭时器",
+        "重楼-路径优先级",
+        "重楼-是否检查著录",
+        "重楼-升级卷宗",
+        "重楼-进行占验/迷雾战斗",
+        "重楼-酎金市自动购物",
+        "重楼-收集胜形佩",
+        "重楼-自定义延时",
+        "重楼-选择超时后行为",
+        "重楼-战斗失败后行为",
+        "战斗超时自动关闭游戏",
+        "重楼-自定义识别精度"
+      ]
+    },
+    {
       "name": "🏰 邺城之战V3",
       "entry": "邺城刷取",
       "description": "启动后会自动导航进入活动界面，也可在进行中的攻取关卡内启动，会自动接管当前进度继续刷。\n\n走不动路时可在【任务设置-高级】中调整识别精度（可填写0~100之间的整数）\n如识别不到应去的高亮节点，就把对应节点的识别精度改低点\n如一直在点灰色的节点，就把对应节点的识别精度改高点\n\nMaa会强制开启自动战斗，请提前准备好编队。想刷藏兵洞的也需要提前选好首发队员。",
@@ -7677,6 +7697,9 @@
             },
             "邺城事件-战斗中": {
               "timeout": 600000
+            },
+            "重楼事件-战斗中": {
+              "timeout": 600000
             }
           }
         },
@@ -7687,6 +7710,9 @@
               "timeout": 1200000
             },
             "邺城事件-战斗中": {
+              "timeout": 1200000
+            },
+            "重楼事件-战斗中": {
               "timeout": 1200000
             }
           }
@@ -10298,6 +10324,1463 @@
           "recognition": {
             "param": {
               "threshold": "{小骰子识别精度}"
+            }
+          }
+        }
+      }
+    },
+    "重楼-刷哪层": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "鲸骨归墟·壹",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [415, 1125, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": true,
+              "recognition": {
+                "param": {
+                  "roi": [485, 980, 159, 156]
+                }
+              }
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "name": "夔雷初动·壹",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [96, 799, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": true,
+              "recognition": {
+                "param": {
+                  "roi": [500, 715, 138, 149]
+                }
+              }
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "name": "夔雷初动·贰",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [96, 799, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": true,
+              "recognition": {
+                "param": {
+                  "roi": [514, 982, 129, 180]
+                }
+              }
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "name": "魂瓶倾夜·壹",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [202, 367, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": false
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": true,
+              "next": ["重楼-找到魂瓶倾夜123入口"]
+            },
+            "重楼-找到魂瓶倾夜123入口": {
+              "action": {
+                "param": {
+                  "target": [554, 398, 23, 42]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "魂瓶倾夜·贰",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [202, 367, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": false
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": true,
+              "next": ["重楼-找到魂瓶倾夜123入口"]
+            },
+            "重楼-找到魂瓶倾夜123入口": {
+              "action": {
+                "param": {
+                  "target": [548, 676, 37, 37]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "魂瓶倾夜·叁",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [202, 367, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": false
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": true,
+              "next": ["重楼-找到魂瓶倾夜123入口"]
+            },
+            "重楼-找到魂瓶倾夜123入口": {
+              "action": {
+                "param": {
+                  "target": [552, 954, 28, 25]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "魂瓶倾夜·肆",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [202, 367, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": false
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": true,
+              "next": ["重楼-找到魂瓶倾夜4入口"]
+            }
+          }
+        },
+        {
+          "name": "天狗啮晷",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [542, 583, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": true,
+              "recognition": {
+                "param": {
+                  "roi": [485, 980, 159, 156]
+                }
+              }
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "name": "星刻错行（需提前配队）",
+          "pipeline_override": {
+            "在重楼界面": {
+              "action": {
+                "param": {
+                  "target": [360, 692, 32, 18]
+                }
+              }
+            },
+            "重楼事件-新的挑战": {
+              "enabled": true,
+              "recognition": {
+                "param": {
+                  "roi": [485, 980, 159, 156]
+                }
+              }
+            },
+            "重楼事件-进入魂瓶倾夜": {
+              "enabled": false
+            }
+          }
+        }
+      ]
+    },
+    "重楼-指定驭时器": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "不变",
+          "pipeline_override": {
+            "重楼事件-新的挑战": {
+              "next": [
+                "重楼事件-已达上限确认",
+                "重楼事件-确认选择驭时器",
+                "重楼网络错误-返回登录",
+                "[JumpBack]重楼事件-确认星刻错行阵容",
+                "[JumpBack]重楼事件-确定"
+              ]
+            },
+            "重楼事件-已达上限确认": {
+              "next": [
+                "重楼事件-确认选择驭时器",
+                "重楼网络错误-返回登录",
+                "[JumpBack]重楼事件-确认星刻错行阵容",
+                "[JumpBack]重楼事件-确定"
+              ]
+            },
+            "重楼-找到魂瓶倾夜123入口": {
+              "next": [
+                "重楼事件-已达上限确认",
+                "重楼事件-确认选择驭时器",
+                "重楼网络错误-返回登录",
+                "[JumpBack]重楼事件-确定"
+              ]
+            },
+            "重楼找到魂瓶倾夜4入口-2": {
+              "next": [
+                "重楼事件-已达上限确认",
+                "重楼事件-确认选择驭时器",
+                "重楼网络错误-返回登录",
+                "[JumpBack]重楼事件-确定"
+              ]
+            }
+          }
+        },
+        {
+          "name": "测影圭表",
+          "pipeline_override": {
+            "重楼事件-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [115, 516, 39, 44]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "相时日晷",
+          "pipeline_override": {
+            "重楼事件-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [352, 515, 36, 53]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "推演星盘",
+          "pipeline_override": {
+            "重楼事件-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [571, 513, 30, 39]
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "观天浑象",
+          "pipeline_override": {
+            "重楼事件-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [138, 783, 21, 14]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "重楼-路径优先级": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "挖煤",
+          "pipeline_override": {}
+        },
+        {
+          "name": "收集著录",
+          "pipeline_override": {
+            "重楼事件-下一步": {
+              "next": [
+                "[JumpBack]重楼事件-检测对话",
+                "[JumpBack]重楼事件-跳过旁白",
+                "[JumpBack]重楼事件-空白处关闭",
+                "重楼事件-黑洞结束退出",
+                "重楼事件-最终挑战",
+                "重楼事件-阶段挑战",
+                "重楼事件-选择著录",
+                "重楼事件-奇遇-获得奖励",
+                "重楼事件-精英战斗",
+                "重楼事件-占验",
+                "重楼事件-战斗",
+                "重楼事件-迷雾",
+                "重楼事件-奖励",
+                "重楼事件-酎金市",
+                "重楼事件-生祭灯",
+                "重楼事件-助祭台",
+                "重楼事件-天通幻境",
+                "重楼事件-传音壁",
+                "重楼事件-传音壁2",
+                "重楼事件-照影壁",
+                "重楼网络错误-返回登录"
+              ]
+            },
+            "重楼事件-中途进入": {
+              "next": [
+                "[JumpBack]重楼事件-检测对话",
+                "[JumpBack]重楼事件-跳过旁白",
+                "[JumpBack]重楼事件-空白处关闭",
+                "重楼事件-黑洞结束退出",
+                "重楼事件-最终挑战",
+                "重楼事件-阶段挑战",
+                "重楼事件-开始战斗",
+                "重楼事件-中途阶段挑战",
+                "重楼事件-选择著录",
+                "重楼事件-奇遇-获得奖励",
+                "重楼事件-精英战斗",
+                "重楼事件-占验",
+                "重楼事件-战斗",
+                "重楼事件-迷雾",
+                "重楼事件-奖励",
+                "重楼事件-酎金市",
+                "重楼事件-生祭灯",
+                "重楼事件-助祭台",
+                "重楼事件-天通幻境",
+                "重楼事件-照影壁",
+                "重楼事件-检测当前",
+                "重楼网络错误-返回登录"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "重楼-是否检查著录": {
+      "description": "关闭时直接确认当前著录。开启后可设置著录选择优先级。",
+      "type": "switch",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "重楼事件-选择著录": {
+              "next": ["著录-确认选择", "重楼网络错误-返回登录"]
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {},
+          "option": ["重楼-著录优先级"]
+        }
+      ]
+    },
+    "重楼-著录优先级": {
+      "type": "select",
+      "description": "优先级为参伐临斩＞流光坠野＞习风祈雨＞候气成律",
+      "cases": [
+        {
+          "name": "优先参伐临斩",
+          "pipeline_override": {
+            "重楼事件-检查著录": {
+              "next": [
+                "著录-选择参伐临斩",
+                "著录-选择流光坠野",
+                "著录-选择习风祈雨",
+                "著录-选择候气成律",
+                "重楼网络错误-返回登录"
+              ]
+            },
+            "重楼-尝试买金buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择金参伐",
+                "重楼购物-选择金流光",
+                "重楼购物-选择金习风",
+                "重楼购物-选择金候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买紫buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择紫参伐",
+                "重楼购物-选择紫流光",
+                "重楼购物-选择紫习风",
+                "重楼购物-选择紫候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买蓝buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择蓝参伐",
+                "重楼购物-选择蓝流光",
+                "重楼购物-选择蓝习风",
+                "重楼购物-选择蓝候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            }
+          }
+        },
+        {
+          "name": "优先流光坠野",
+          "pipeline_override": {
+            "重楼事件-检查著录": {
+              "next": [
+                "著录-选择流光坠野",
+                "著录-选择参伐临斩",
+                "著录-选择习风祈雨",
+                "著录-选择候气成律",
+                "重楼网络错误-返回登录"
+              ]
+            },
+            "重楼-尝试买金buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择金流光",
+                "重楼购物-选择金参伐",
+                "重楼购物-选择金习风",
+                "重楼购物-选择金候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买紫buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择紫流光",
+                "重楼购物-选择紫参伐",
+                "重楼购物-选择紫习风",
+                "重楼购物-选择紫候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买蓝buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择蓝流光",
+                "重楼购物-选择蓝参伐",
+                "重楼购物-选择蓝习风",
+                "重楼购物-选择蓝候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            }
+          }
+        },
+        {
+          "name": "优先习风祈雨",
+          "pipeline_override": {
+            "重楼事件-检查著录": {
+              "next": [
+                "著录-选择习风祈雨",
+                "著录-选择参伐临斩",
+                "著录-选择流光坠野",
+                "著录-选择候气成律",
+                "重楼网络错误-返回登录"
+              ]
+            },
+            "重楼-尝试买金buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择金习风",
+                "重楼购物-选择金参伐",
+                "重楼购物-选择金流光",
+                "重楼购物-选择金候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买紫buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择紫习风",
+                "重楼购物-选择紫参伐",
+                "重楼购物-选择紫流光",
+                "重楼购物-选择紫候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买蓝buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择蓝习风",
+                "重楼购物-选择蓝参伐",
+                "重楼购物-选择蓝流光",
+                "重楼购物-选择蓝候气",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            }
+          }
+        },
+        {
+          "name": "优先候气成律",
+          "pipeline_override": {
+            "重楼事件-检查著录": {
+              "next": [
+                "著录-选择候气成律",
+                "著录-选择参伐临斩",
+                "著录-选择流光坠野",
+                "著录-选择习风祈雨",
+                "重楼网络错误-返回登录"
+              ]
+            },
+            "重楼-尝试买金buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择金候气",
+                "重楼购物-选择金参伐",
+                "重楼购物-选择金流光",
+                "重楼购物-选择金习风",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买紫buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择紫候气",
+                "重楼购物-选择紫参伐",
+                "重楼购物-选择紫流光",
+                "重楼购物-选择紫习风",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            },
+            "重楼-尝试买蓝buff": {
+              "next": [
+                "重楼事件-铜斧刃不足",
+                "重楼事件-买空了",
+                "重楼-零元购",
+                "重楼购物-选择蓝候气",
+                "重楼购物-选择蓝参伐",
+                "重楼购物-选择蓝流光",
+                "重楼购物-选择蓝习风",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼-获得购买奖励"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "重楼-升级卷宗": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "不自动升级",
+          "pipeline_override": {
+            "重楼事件-点卷宗": {
+              "enabled": false
+            }
+          }
+        },
+        {
+          "name": "优先升级攻击",
+          "pipeline_override": {
+            "重楼事件-点卷宗": {
+              "next": ["重楼事件-攻击可点", "重楼事件-生命可点"],
+              "enabled": true
+            },
+            "重楼事件-点点升级": {
+              "next": ["重楼事件-攻击可点", "重楼事件-生命可点"]
+            }
+          }
+        },
+        {
+          "name": "优先升级生命",
+          "pipeline_override": {
+            "重楼事件-点卷宗": {
+              "next": ["重楼事件-生命可点", "重楼事件-攻击可点"],
+              "enabled": true
+            },
+            "重楼事件-点点升级": {
+              "next": ["重楼事件-生命可点", "重楼事件-攻击可点"]
+            }
+          }
+        }
+      ],
+      "description": "自动升级会消耗封泥，用于激活旧宅卷宗中的启封文书。"
+    },
+    "重楼-进行占验/迷雾战斗": {
+      "type": "switch",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "重楼事件-奇遇战斗": {
+              "action": {
+                "type": "Click",
+                "param": {
+                  "target": [57, 51, 25, 23]
+                }
+              },
+              "pre_delay": 500,
+              "next": ["重楼事件-下一步"],
+              "focus": "重楼事件-奇遇/迷雾战斗，已退出"
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "重楼事件-奇遇战斗": {
+              "next": ["重楼事件-开始战斗"],
+              "action": {
+                "type": "DoNothing",
+                "param": {}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "重楼-酎金市自动购物": {
+      "type": "switch",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "重楼事件-购物测试": {
+              "enabled": false
+            },
+            "重楼事件-酎金市退出": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "重楼事件-购物测试": {
+              "enabled": true
+            },
+            "重楼事件-酎金市退出": {
+              "enabled": false
+            }
+          }
+        }
+      ],
+      "description": "开启后使用本局铜斧刃购买著录，关闭时直接退出酎金市。"
+    },
+    "重楼-收集胜形佩": {
+      "type": "switch",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "重楼事件-传音壁2": {
+              "next": ["重楼事件-传音壁退出"]
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "重楼事件-传音壁2": {
+              "next": ["重楼事件-传音壁2-选择密探"]
+            }
+          }
+        }
+      ],
+      "description": "开启后在天通幻境的密探传音壁选择首位密探，关闭时直接退出选择页。"
+    },
+    "重楼-选择照影壁": {
+      "type": "switch",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "重楼事件-照影壁选择": {
+              "action": {
+                "type": "Click",
+                "param": {
+                  "target": [60, 60, 11, 18]
+                }
+              },
+              "next": [
+                "[JumpBack]重楼事件-空白处关闭",
+                "重楼事件-奇遇-获得奖励",
+                "重楼事件-下一步",
+                "重楼网络错误-返回登录",
+                "[JumpBack]重楼事件-激活著录强化",
+                "[JumpBack]重楼事件-确定"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "重楼事件-照影壁选择": {
+              "action": {
+                "type": "Click",
+                "param": {
+                  "target": [193, 569, 69, 61]
+                }
+              },
+              "next": ["重楼事件-照影壁确认", "重楼网络错误-返回登录"]
+            }
+          }
+        }
+      ],
+      "description": "开启后在天通幻境的密探传音壁选择首位密探，关闭时直接退出选择页。"
+    },
+    "重楼-自定义延时": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "默认",
+          "pipeline_override": {}
+        },
+        {
+          "name": "较慢",
+          "pipeline_override": {
+            "重楼刷取": {
+              "timeout": 4000
+            },
+            "在重楼界面": {
+              "post_delay": 2000
+            },
+            "重楼事件-再次确认驭时器": {
+              "post_delay": 4000
+            },
+            "重楼事件-检测当前": {
+              "post_delay": 3500
+            },
+            "重楼事件-新的挑战": {
+              "post_delay": 3500
+            },
+            "重楼事件-下一步": {
+              "post_delay": 1000
+            },
+            "重楼事件-中途进入": {
+              "post_delay": 1000
+            },
+            "重楼事件-战斗": {
+              "post_delay": 3500
+            },
+            "重楼事件-精英战斗": {
+              "post_delay": 3500
+            },
+            "重楼事件-奖励": {
+              "post_delay": 3500
+            },
+            "重楼事件-占验": {
+              "post_delay": 3500
+            },
+            "重楼事件-酎金市": {
+              "post_delay": 3500
+            },
+            "重楼事件-阶段挑战": {
+              "post_delay": 3500
+            },
+            "重楼事件-中途阶段挑战": {
+              "post_delay": 3500
+            },
+            "重楼事件-最终挑战": {
+              "post_delay": 3500
+            },
+            "重楼事件-确定": {
+              "post_delay": 3500
+            },
+            "重楼事件-激活著录强化": {
+              "post_delay": 3500
+            },
+            "著录-确认选择": {
+              "post_delay": 3500
+            },
+            "重楼事件-酎金市退出": {
+              "post_delay": 3500
+            },
+            "重楼事件-助祭台": {
+              "post_delay": 3500
+            },
+            "重楼事件-助祭台退出": {
+              "post_delay": 3500
+            },
+            "重楼事件-助祭台退出确认": {
+              "post_delay": 3500
+            },
+            "重楼事件-生祭灯": {
+              "post_delay": 3500
+            },
+            "重楼事件-生祭灯退出": {
+              "post_delay": 3500
+            },
+            "重楼事件-生祭灯退出确认": {
+              "post_delay": 3500
+            },
+            "重楼事件-开始战斗": {
+              "pre_delay": 1500,
+              "post_delay": 3500
+            },
+            "重楼事件-战斗胜利": {
+              "pre_delay": 1500,
+              "post_delay": 3500
+            },
+            "重楼事件-战斗胜利2": {
+              "pre_delay": 1500,
+              "post_delay": 3500
+            },
+            "重楼事件-战斗失败": {
+              "pre_delay": 1500
+            },
+            "重楼事件-照影壁": {
+              "post_delay": 3500
+            },
+            "重楼事件-确认决策": {
+              "post_delay": 3500
+            }
+          }
+        },
+        {
+          "name": "最慢",
+          "pipeline_override": {
+            "重楼刷取": {
+              "timeout": 5000
+            },
+            "在重楼界面": {
+              "post_delay": 3000
+            },
+            "重楼事件-再次确认驭时器": {
+              "post_delay": 5000
+            },
+            "重楼事件-检测当前": {
+              "post_delay": 5000
+            },
+            "重楼事件-新的挑战": {
+              "post_delay": 5000
+            },
+            "重楼事件-下一步": {
+              "post_delay": 2000
+            },
+            "重楼事件-中途进入": {
+              "post_delay": 2000
+            },
+            "重楼事件-战斗": {
+              "post_delay": 5000
+            },
+            "重楼事件-精英战斗": {
+              "post_delay": 5000
+            },
+            "重楼事件-奖励": {
+              "post_delay": 5000
+            },
+            "重楼事件-占验": {
+              "post_delay": 5000
+            },
+            "重楼事件-酎金市": {
+              "post_delay": 5000
+            },
+            "重楼事件-阶段挑战": {
+              "post_delay": 5000
+            },
+            "重楼事件-中途阶段挑战": {
+              "post_delay": 5000
+            },
+            "重楼事件-最终挑战": {
+              "post_delay": 5000
+            },
+            "重楼事件-确定": {
+              "post_delay": 5000
+            },
+            "重楼事件-激活著录强化": {
+              "post_delay": 5000
+            },
+            "著录-确认选择": {
+              "post_delay": 5000
+            },
+            "重楼事件-酎金市退出": {
+              "post_delay": 5000
+            },
+            "重楼事件-助祭台": {
+              "post_delay": 5000
+            },
+            "重楼事件-助祭台退出": {
+              "post_delay": 5000
+            },
+            "重楼事件-助祭台退出确认": {
+              "post_delay": 5000
+            },
+            "重楼事件-生祭灯": {
+              "post_delay": 5000
+            },
+            "重楼事件-生祭灯退出": {
+              "post_delay": 5000
+            },
+            "重楼事件-生祭灯退出确认": {
+              "post_delay": 5000
+            },
+            "重楼事件-开始战斗": {
+              "pre_delay": 3000,
+              "post_delay": 5000
+            },
+            "重楼事件-战斗胜利": {
+              "pre_delay": 3000,
+              "post_delay": 5000
+            },
+            "重楼事件-战斗胜利2": {
+              "pre_delay": 3000,
+              "post_delay": 3500
+            },
+            "重楼事件-战斗失败": {
+              "pre_delay": 3000
+            },
+            "重楼事件-照影壁": {
+              "post_delay": 5000
+            },
+            "重楼事件-确认决策": {
+              "post_delay": 5000
+            }
+          }
+        }
+      ]
+    },
+    "重楼-选择超时后行为": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "关闭游戏",
+          "pipeline_override": {
+            "重楼事件-选择超时": {
+              "next": ["关闭游戏版本"],
+              "focus": {
+                "start": "[color:Red]重楼-选择超时！正在尝试关闭游戏！[/color]",
+                "toast": "重楼-选择超时！正在尝试关闭游戏！"
+              }
+            }
+          }
+        },
+        {
+          "name": "左上角重开运筹",
+          "pipeline_override": {
+            "重楼事件-选择超时": {
+              "next": ["重楼事件-左上角重开"],
+              "focus": "[color:Red]重楼-选择超时！正在尝试重开运筹！[/color]"
+            }
+          }
+        }
+      ]
+    },
+    "重楼-战斗失败后行为": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "停止任务",
+          "pipeline_override": {}
+        },
+        {
+          "name": "左上角重开运筹",
+          "pipeline_override": {
+            "重楼事件-战斗失败": {
+              "next": ["重楼事件-失败重开"]
+            }
+          }
+        }
+      ]
+    },
+    "重楼-自定义识别精度": {
+      "type": "switch",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {}
+        },
+        {
+          "name": "Yes",
+          "option": [
+            "重楼-遗赠识别精度",
+            "重楼-占验识别精度",
+            "重楼-迷雾识别精度",
+            "重楼-酎金市识别精度",
+            "重楼-照影壁识别精度",
+            "重楼-助祭台识别精度",
+            "重楼-生祭灯识别精度",
+            "重楼-护陵兽识别精度",
+            "重楼-镇墓俑识别精度",
+            "重楼-当前节点识别精度",
+            "重楼-天通幻境识别精度",
+            "重楼-普通传音壁识别精度",
+            "重楼-密探传音壁识别精度"
+          ],
+          "pipeline_override": {}
+        }
+      ],
+      "description": "每项填入 30～100 的整数，数值越高，匹配越严格。"
+    },
+    "重楼-遗赠识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-遗赠识别精度",
+          "label": "遗赠识别精度",
+          "pipeline_type": "int",
+          "default": "70",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-奖励": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-遗赠识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/reward.png",
+                  "green_mask": true,
+                  "order_by": "Score",
+                  "roi": [2, 409, 711, 270]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-占验识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-占验识别精度",
+          "label": "占验识别精度",
+          "pipeline_type": "int",
+          "default": "80",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-占验": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-占验识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/zhanyan.png",
+                  "roi": [2, 409, 711, 270],
+                  "green_mask": true,
+                  "order_by": "Score"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-迷雾识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-迷雾识别精度",
+          "label": "迷雾识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-迷雾": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-迷雾识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/mist.png",
+                  "green_mask": true,
+                  "order_by": "Score",
+                  "roi": [2, 409, 711, 270]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-酎金市识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-酎金市识别精度",
+          "label": "酎金市识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-酎金市": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-酎金市识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/shop.png",
+                  "green_mask": true,
+                  "order_by": "Score",
+                  "roi": [2, 409, 711, 270]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-照影壁识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-照影壁识别精度",
+          "label": "照影壁识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-照影壁": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-照影壁识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/zhaoyingbi.png",
+                  "green_mask": true,
+                  "roi": [2, 409, 711, 270],
+                  "order_by": "Score"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-助祭台识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-助祭台识别精度",
+          "label": "助祭台识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-助祭台": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-助祭台识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/zhujitai.png",
+                  "green_mask": true,
+                  "order_by": "Score",
+                  "roi": [2, 409, 711, 270]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-生祭灯识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-生祭灯识别精度",
+          "label": "生祭灯识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-生祭灯": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-生祭灯识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/shengjideng.png",
+                  "green_mask": true,
+                  "order_by": "Score",
+                  "roi": [2, 409, 711, 270]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-护陵兽识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-护陵兽识别精度",
+          "label": "护陵兽识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-战斗": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-护陵兽识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/battle.png",
+                  "green_mask": true,
+                  "roi": [2, 409, 711, 270],
+                  "order_by": "Score"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-镇墓俑识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-镇墓俑识别精度",
+          "label": "镇墓俑识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-精英战斗": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-镇墓俑识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/elite.png",
+                  "green_mask": true,
+                  "roi": [2, 409, 711, 270],
+                  "order_by": "Score"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-当前节点识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-当前节点识别精度",
+          "label": "当前节点识别精度",
+          "pipeline_type": "int",
+          "default": "50",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-检测当前": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-当前节点识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/now.png",
+                  "roi": [81, 714, 588, 80],
+                  "green_mask": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-天通幻境识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-天通幻境识别精度",
+          "label": "天通幻境识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-天通幻境": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-天通幻境识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/tiantong.png",
+                  "green_mask": true,
+                  "order_by": "Score",
+                  "roi": [2, 409, 711, 270]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-普通传音壁识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-普通传音壁识别精度",
+          "label": "普通传音壁识别精度",
+          "pipeline_type": "int",
+          "default": "80",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-传音壁": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-普通传音壁识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/chuanyin.png",
+                  "green_mask": true,
+                  "roi": [44, 421, 649, 252],
+                  "order_by": "Score"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "重楼-密探传音壁识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-密探传音壁识别精度",
+          "label": "密探传音壁识别精度",
+          "pipeline_type": "int",
+          "default": "80",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-传音壁2": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-密探传音壁识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/chuanyin2.png",
+                  "green_mask": true,
+                  "roi": [44, 421, 649, 252],
+                  "order_by": "Score"
+                }
+              }
             }
           }
         }

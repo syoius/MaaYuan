@@ -1,0 +1,373 @@
+{
+  "重楼刷取": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 3000,
+    "next": [
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白",
+      "[JumpBack]重楼事件-空白处关闭",
+      "游戏未启动",
+      "在重楼界面-0",
+      "重楼事件-中途进入",
+      "重楼-天通幻境-中途",
+      "重楼事件-下一步",
+      "重楼事件-开始战斗",
+      "重楼事件-战斗胜利",
+      "重楼事件-选择决策",
+      "重楼事件-选择著录",
+      "重楼事件-奇遇-获得奖励",
+      "重楼事件-酎金市退出",
+      "重楼事件-购物测试",
+      "重楼事件-生祭灯退出",
+      "重楼事件-助祭台退出",
+      "重楼首页-开始点击",
+      "重楼首页-开始游戏",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-确定"
+    ],
+    "on_error": ["重楼导航"]
+  },
+  "重楼导航": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": "[color:LightSalmon]不在重楼界面，开始自动导航！[/color]",
+    "next": [
+      "找到重楼",
+      "重楼导航翻页",
+      "游戏未启动",
+      "重楼网络错误-返回登录",
+      "[JumpBack]进入界面-活动"
+    ]
+  },
+  "找到重楼": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/logo.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "next": ["在重楼界面-0"]
+  },
+  "重楼导航翻页": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "活动",
+        "roi": [287, 249, 142, 98]
+      }
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [613, 900, 1, 1],
+        "end": [[612, 616, 1, 1]],
+        "duration": 500
+      }
+    },
+    "post_delay": 2000,
+    "next": ["重楼导航", "重楼网络错误-返回登录"]
+  },
+  "在重楼界面-0": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/entrance.png",
+        "roi": [11, 145, 136, 376]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": ["重楼事件-点卷宗", "在重楼界面", "重楼网络错误-返回登录"]
+  },
+  "在重楼界面": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/entrance.png",
+        "roi": [11, 145, 136, 376]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [400, 1122, 67, 24]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 7000,
+    "focus": "[color:ForestGreen]已在重楼主页[/color]",
+    "next": [
+      "[JumpBack]重楼事件-空白处关闭",
+      "重楼事件-新的挑战",
+      "重楼事件-进入魂瓶倾夜",
+      "重楼-天通幻境-中途",
+      "重楼事件-下一步",
+      "重楼事件-中途进入",
+      "重楼事件-选择决策",
+      "重楼事件-选择著录",
+      "重楼网络错误-返回登录"
+    ],
+    "on_error": ["重楼-接管进行中的挑战", "重楼-未知错误"]
+  },
+  "重楼事件-进入魂瓶倾夜": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "魂瓶",
+        "roi": [15, 151, 241, 144]
+      }
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [688, 631, 1, 1],
+        "end": [[688, 938, 1, 1]]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "next": ["重楼-找到魂瓶倾夜123入口", "重楼网络错误-返回登录"]
+  },
+  "重楼-找到魂瓶倾夜123入口": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [552, 397, 31, 39]
+      }
+    },
+    "focus": "重楼-开始新的运筹",
+    "next": [
+      "重楼事件-已达上限确认",
+      "重楼事件-选择驭时器",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-确定"
+    ]
+  },
+  "重楼-找到魂瓶倾夜4入口": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [688, 938, 1, 1],
+        "end": [[688, 631, 1, 1]]
+      }
+    },
+    "post_delay": 1500,
+    "next": ["重楼找到魂瓶倾夜4入口-2", "重楼网络错误-返回登录"]
+  },
+  "重楼找到魂瓶倾夜4入口-2": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [549, 952, 32, 32]
+      }
+    },
+    "focus": "重楼-开始新的运筹",
+    "next": [
+      "重楼事件-已达上限确认",
+      "重楼事件-选择驭时器",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-确定"
+    ]
+  },
+  "重楼事件-新的挑战": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "进",
+        "replace": ["進", "进"],
+        "roi": [469, 1000, 188, 188]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "enabled": true,
+    "post_delay": 3000,
+    "focus": "重楼-开始新的挑战",
+    "next": [
+      "重楼事件-已达上限确认",
+      "重楼事件-选择驭时器",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-确认星刻错行阵容",
+      "[JumpBack]重楼事件-确定"
+    ]
+  },
+  "重楼事件-已达上限确认": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "定",
+        "roi": [366, 715, 279, 108]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "enabled": true,
+    "post_delay": 3000,
+    "focus": "重楼-已达上限确认",
+    "next": [
+      "重楼事件-选择驭时器",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-确认星刻错行阵容",
+      "[JumpBack]重楼事件-确定"
+    ]
+  },
+  "重楼事件-确认星刻错行阵容": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "上",
+        "roi": [289, 1155, 146, 61]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500
+  },
+  "重楼事件-选择驭时器": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "使用的|[驭馭][时時]器",
+        "roi": [122, 318, 480, 80]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [293, 1161, 128, 39]
+      }
+    },
+    "pre_delay": 500,
+    "next": ["重楼事件-确认选择驭时器", "重楼网络错误-返回登录"]
+  },
+  "重楼事件-确认选择驭时器": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "前往|[开開]辟",
+        "roi": [240, 1148, 250, 87]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 1000,
+    "next": [
+      "重楼事件-再次确认驭时器",
+      "重楼事件-确认选择驭时器",
+      "重楼网络错误-返回登录"
+    ]
+  },
+  "重楼事件-再次确认驭时器": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "定",
+        "roi": [366, 715, 279, 108]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 3000,
+    "next": [
+      "[JumpBack]重楼事件-空白处关闭",
+      "重楼事件-选择驭时器",
+      "重楼事件-奇遇-获得奖励",
+      "重楼事件-下一步",
+      "重楼网络错误-返回登录"
+    ]
+  },
+  "重楼-接管进行中的挑战": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "[进進]行中",
+        "roi": [36, 205, 654, 987]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "focus": "[color:Red]Maa中设定的目标关卡与当前正在进行的关卡不同，尝试接管进行中的挑战[/color]",
+    "next": [
+      "[JumpBack]重楼事件-空白处关闭",
+      "重楼事件-中途进入",
+      "重楼-天通幻境-中途",
+      "重楼事件-下一步",
+      "重楼事件-开始战斗",
+      "重楼事件-战斗胜利",
+      "重楼事件-选择决策",
+      "重楼事件-选择著录",
+      "重楼事件-奇遇-获得奖励",
+      "重楼事件-酎金市退出",
+      "重楼事件-购物测试",
+      "重楼事件-生祭灯退出",
+      "重楼事件-助祭台退出",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-确定"
+    ]
+  },
+  "重楼-未知错误": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "start": "[color:Red]重楼 - 未知错误，建议重启模拟器[/color]",
+      "toast": "重楼 - 未知错误，建议重启模拟器"
+    }
+  }
+}
