@@ -600,6 +600,13 @@
       ]
     },
     {
+      "name": "杳杳重楼行 · 开局与天赋",
+      "entry": "重楼-启动",
+      "default_check": false,
+      "description": "仅简中竖屏，从活动选关页或结算页启动。可先升级旧宅卷宗，再按指定难度和驭时器开局，停在获得决策页。只升级请选择「仅升级天赋」。",
+      "option": ["重楼-挑战难度", "重楼-指定驭时器", "重楼-升级天赋树"]
+    },
+    {
       "name": "🌾 望祈丰年",
       "entry": "望祈丰年-启动",
       "description": "自动导航，自动答题，自动领取奖励"
@@ -10302,6 +10309,299 @@
           }
         }
       }
+    },
+    "重楼-挑战难度": {
+      "type": "select",
+      "description": "只选择已解锁的关卡。仅升级天赋时请同时选择升级顺序。",
+      "default_case": "鲸骨归墟",
+      "cases": [
+        {
+          "name": "鲸骨归墟",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [447, 1130, 8, 8]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^鲸骨归墟$"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "夔雷初动",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [107, 802, 8, 8]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^夔雷初动$"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "魂瓶倾夜",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [217, 371, 8, 8]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^魂瓶倾夜$"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "天狗啮晷",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [559, 590, 8, 8]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^天狗啮晷$"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "星刻错行",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [371, 698, 8, 8]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^星刻错行$"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "仅升级天赋",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-活动首页"]
+            }
+          }
+        }
+      ]
+    },
+    "重楼-指定驭时器": {
+      "type": "select",
+      "description": "不变沿用当前选择。指定时会复核名称，未解锁或不匹配则停止。",
+      "default_case": "不变",
+      "cases": [
+        {
+          "name": "不变",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-前往开辟"]
+            }
+          }
+        },
+        {
+          "name": "测影圭表",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [132, 534, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "测影圭表"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用测影圭表"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "相时日晷",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [348, 534, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "相时日晷"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用相时日晷"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "推演星盘",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [581, 534, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "推演星盘"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用推演星盘"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "观天浑象",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [124, 802, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "观天浑象"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用观天浑象"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "重楼-升级天赋树": {
+      "type": "select",
+      "description": "开启将消耗封泥。先升级有红点的有限节点，再按优先顺序升级无限天赋，每次任务最多确认 100 次。",
+      "default_case": "不自动升级",
+      "cases": [
+        {
+          "name": "不自动升级",
+          "pipeline_override": {
+            "重楼-首页分流": {
+              "next": ["重楼-准备完成"]
+            }
+          }
+        },
+        {
+          "name": "生命优先",
+          "pipeline_override": {
+            "重楼-首页分流": {
+              "next": ["重楼-进入卷宗"]
+            },
+            "重楼-检查红点": {
+              "next": ["重楼-生命可点", "重楼-攻击可点", "重楼-退出卷宗"]
+            }
+          }
+        },
+        {
+          "name": "攻击优先",
+          "pipeline_override": {
+            "重楼-首页分流": {
+              "next": ["重楼-进入卷宗"]
+            },
+            "重楼-检查红点": {
+              "next": ["重楼-攻击可点", "重楼-生命可点", "重楼-退出卷宗"]
+            }
+          }
+        }
+      ]
     },
     "邺城-刷哪层": {
       "type": "select",
