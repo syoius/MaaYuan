@@ -207,7 +207,7 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "进",
+        "expected": "进入",
         "replace": ["進", "进"],
         "roi": [469, 1000, 188, 188]
       }

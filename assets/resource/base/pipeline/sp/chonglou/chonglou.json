@@ -416,7 +416,7 @@
       "type": "TemplateMatch",
       "param": {
         "template": "chonglou/shengjideng.png",
-        "threshold": 0.8,
+        "threshold": 0.75,
         "green_mask": true,
         "order_by": "Score",
         "roi": [2, 409, 711, 270]
@@ -424,9 +424,7 @@
     },
     "action": {
       "type": "Click",
-      "param": {
-        "target_offset": [15, 40, -30, -60]
-      }
+      "param": {}
     },
     "pre_delay": 500,
     "post_delay": 3000,

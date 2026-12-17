@@ -20,7 +20,7 @@
     "recognition": {
       "type": "TemplateMatch",
       "param": {
-        "template": "chonglou/inshop.png",
+        "template": "chonglou/lackmoney.png",
         "roi": [81, 429, 163, 163]
       }
     },

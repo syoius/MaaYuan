@@ -327,10 +327,11 @@
     "action": {
       "type": "Click",
       "param": {
-        "target": [235, 588, 34, 31]
+        "target": [272, 587, 11, 32]
       }
     },
     "pre_delay": 500,
+    "post_delay": 1000,
     "focus": "重楼事件-选择祝福",
     "next": [
       "重楼-选择祝福确认",
