@@ -1,0 +1,8 @@
+{
+  "WhaleFarm": {
+    "recognition": { "type": "DirectHit", "param": {} },
+    "action": { "type": "Custom", "param": { "custom_action": "WhaleFarm" } },
+    "focus": { "start": "开始鲸骨归墟速刷封泥" },
+    "attach": { "rounds": "1" }
+  }
+}
