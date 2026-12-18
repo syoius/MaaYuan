@@ -48,7 +48,7 @@ def route_priority(name):
     return PRIORITY.index(name)
 
 
-def choose(a, previous=None):
+def choose(a, previous=None, route=None):
     # Only accept the shard cap warning at entry or when resuming on that dialog.
     if (
         previous in (None, "鲸骨归墟", "确认玉璧残片上限")
@@ -147,7 +147,9 @@ def choose(a, previous=None):
         or hit(a, "boss", 292, 1002, 135, 28)
     ):
         return "事件奖励", 350, 1017
-    if hit(a, "map", 260, 956, 201, 29, 0.72) and hit(a, "map", 24, 153, 248, 49, 0.74):
+    if hit(a, "map", 260, 956, 201, 29, 0.72) and (
+        route or hit(a, "map", 24, 153, 248, 49, 0.74)
+    ):
         labels = [
             "终点",
             "首领",
@@ -200,7 +202,7 @@ def choose(a, previous=None):
             # Rank reachable nodes independently of template ordering.
             i, u = min(
                 ((-v[1], u) for u, v in votes.items()),
-                key=lambda pair: route_priority(labels[pair[0]]),
+                key=lambda pair: (route or route_priority)(labels[pair[0]]),
             )
             return labels[i], u, 546
 
@@ -265,11 +267,7 @@ class WhaleFarm(CustomAction):
             repeat = repeat + 1 if n == last and unchanged(prev, current) else 0
             if repeat >= 2 or streak > 10 or tasker.stopping:
                 return False
-            if n == "著录" and argv.node_name == "重楼-智能刷取":
-                selection = context.run_task("重楼-智能著录")
-                if not selection or not selection.status.succeeded:
-                    return False
-            elif not ctl.post_click(int(x), int(y)).wait().succeeded:
+            if not ctl.post_click(int(x), int(y)).wait().succeeded:
                 return False
             prev, last = current, n
             start = time.monotonic()

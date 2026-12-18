@@ -25,6 +25,7 @@ from .bird_food import *
 from .agent_info_collector import *
 from .chonglou_books import ChonglouBooks
 from .whale_farm import WhaleFarm
+from .chonglou_collect import ChonglouCollect, ChonglouPart
 
 __all__ = [
     "AutoAnswer",
@@ -63,4 +64,6 @@ __all__ = [
     "AgentInfoCollector",
     "ChonglouBooks",
     "WhaleFarm",
+    "ChonglouCollect",
+    "ChonglouPart",
 ]

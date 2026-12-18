@@ -104,7 +104,7 @@
   },
   "重楼-获得决策": {
     "recognition": {"type": "OCR", "param": {"roi": [222, 136, 288, 111], "expected": "获得[决決]策"}},
-    "focus": "已完成开局，请接管本局。"
+    "focus": "开局准备完成。"
   },
   "重楼-进入卷宗": {
     "recognition": {"type": "OCR", "param": {"roi": [0, 1175, 158, 87], "expected": "旧宅卷宗"}},

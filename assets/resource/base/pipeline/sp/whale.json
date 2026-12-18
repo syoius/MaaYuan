@@ -1,25 +1,86 @@
 {
   "重楼-任务": {
-    "recognition": { "type": "DirectHit", "param": {} },
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
     "next": ["WhaleFarm"]
   },
-  "重楼-智能刷取": {
-    "recognition": { "type": "DirectHit", "param": {} },
-    "action": { "type": "Custom", "param": { "custom_action": "WhaleFarm" } },
-    "attach": { "rounds": "1" }
-  },
   "重楼-智能著录": {
-    "recognition": { "type": "DirectHit", "param": {} },
-    "action": { "type": "Custom", "param": { "custom_action": "ChonglouBooks" } },
-    "attach": { "refresh": "free", "preferred": "" }
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ChonglouBooks"
+      }
+    },
+    "attach": {
+      "refresh": "free",
+      "preferred": ""
+    }
   },
   "重楼-著录文字": {
-    "recognition": { "type": "OCR", "param": { "expected": "" } }
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ""
+      }
+    }
   },
   "WhaleFarm": {
-    "recognition": { "type": "DirectHit", "param": {} },
-    "action": { "type": "Custom", "param": { "custom_action": "WhaleFarm" } },
-    "focus": { "start": "开始鲸骨归墟速刷封泥" },
-    "attach": { "rounds": "1" }
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "WhaleFarm"
+      }
+    },
+    "focus": {
+      "start": "开始鲸骨归墟速刷封泥"
+    },
+    "attach": {
+      "rounds": "1"
+    }
+  },
+  "重楼-收集": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ChonglouCollect"
+      }
+    },
+    "attach": {
+      "mode": "book",
+      "rounds": "1",
+      "target": "auto",
+      "shop": "skip",
+      "stop": true,
+      "early": false,
+      "stage": 0,
+      "part": 1
+    }
+  },
+  "重楼-子关卡": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ChonglouPart"
+      }
+    },
+    "attach": {}
   }
 }

@@ -48,6 +48,7 @@ def read_progress(rows):
 
 
 def read_cards(rows):
+    rows = [(x, s) for x, s in rows if not re.fullmatch("[a-zA-Z]", s)]
     # 只接受完整的二选一或三选一，防止漏识别中间卡时点错列。
     rows = sorted(rows)
     centers = {2: (245, 475), 3: (130, 360, 590)}.get(len(rows))
@@ -69,8 +70,18 @@ def refresh_kind(mode, footer, score, complete, used):
         return None
     if "free" not in used and re.search(r"剩余免费次数[:：]1/1", footer):
         return "free"
-    # 每个选录页仅允许首档付费刷新一次。免费次数读不清时不消费。
-    if mode == "paid" and "paid" not in used and "免费" not in footer:
+    if not re.search(r"剩余次数[:：]" + ("1/2" if "paid" in used else "2/2"), footer):
+        return None
+    # 第二档要求本页已付首档。免费次数读不清时不消费。
+    if (
+        mode == "twice"
+        and "paid" in used
+        and "second" not in used
+        and "免费" not in footer
+    ):
+        if re.search(r"消耗[:：]?100(?!\d)", footer):
+            return "second"
+    if mode in ("paid", "twice") and "paid" not in used and "免费" not in footer:
         if re.search(r"消耗[:：]?50(?!\d)", footer):
             return "paid"
     return None
@@ -88,9 +99,10 @@ class ChonglouBooks(CustomAction):
         ctl = tasker.controller
         params = context.get_node_data(argv.node_name)["attach"]
         mode = params.get("refresh", "free")
+        target = params.get("target", "")
         preferred = str(params.get("preferred", "")).strip()
         preferred = ALIASES.get(preferred, preferred)
-        if mode not in ("free", "paid", "off") or (
+        if mode not in ("free", "paid", "twice", "off") or (
             preferred and preferred not in BOOKS
         ):
             print("重楼：请检查刷新配置和指定著录名称", flush=True)
@@ -131,7 +143,7 @@ class ChonglouBooks(CustomAction):
 
         used = set()
         previous = None
-        for _ in range(3):
+        for _ in range(4):
             frame = capture()
             cards, footer = inspect(frame)
             if not cards or cards == previous:
@@ -141,14 +153,27 @@ class ChonglouBooks(CustomAction):
             scores = {
                 x: priority(name, progress, preferred) for x, name in cards.items()
             }
-            x = max(scores, key=scores.get)
-            kind = refresh_kind(mode, footer, scores[x], len(progress) == 4, used)
+            wanted = RANKS.get(target, []) if progress.get(target, 0) < 16 else []
+
+            def rank(x):
+                name = cards[x]
+                return (
+                    name in wanted,
+                    -wanted.index(name) if name in wanted else 0,
+                    scores[x],
+                )
+
+            x = max(scores, key=rank)
+            score = scores[x]
+            if wanted:
+                score = (cards[x] in wanted, 0, False, 1)
+            kind = refresh_kind(mode, footer, score, len(progress) == 4, used)
+            price = 100 if kind == "second" else 50
+            if kind in ("paid", "second"):
+                balance = text(frame, [408, 50, 108, 57])
+                if not balance.isdecimal() or int(balance) < price:
+                    kind = None
             print("重楼著录", cards, progress, kind or cards[x], flush=True)
-            if kind:
-                if kind == "paid":
-                    balance = text(frame, [408, 50, 108, 57])
-                    if not balance.isdecimal() or int(balance) < 50:
-                        kind = None
             if not kind:
                 if not highlighted(frame, x):
                     if not click(x, 550):
@@ -161,14 +186,16 @@ class ChonglouBooks(CustomAction):
 
             if not click(200, 1200):
                 return False
-            if kind == "paid":
+            if kind in ("paid", "second"):
                 time.sleep(0.8)
                 popup = capture()
                 if popup is None:
                     return False
                 prompt = text(popup, [75, 505, 570, 125])
                 cost = text(popup, [282, 648, 185, 74])
-                if "刷新" not in prompt or not re.fullmatch(r"消耗[:：]?50", cost):
+                if "刷新" not in prompt or not re.fullmatch(
+                    rf"消耗[:：]?{price}", cost
+                ):
                     return False
                 if "确定" not in text(popup, [370, 706, 230, 75]) or not click(
                     485, 742

@@ -40,7 +40,7 @@ class BookTest(unittest.TestCase):
 
     def test_refresh(self):
         free = "刷新剩余免费次数：1/1"
-        paid = "刷新消耗50"
+        paid = "剩余次数：2/2刷新消耗50"
         low = books.priority("岚风", {}, "")
         for mode, footer, complete, used, expected in [
             ("free", free, True, set(), "free"),
@@ -82,7 +82,7 @@ class BookTest(unittest.TestCase):
                 y = override[key]["recognition"]["param"]["roi"][1]
                 rows = {
                     120: "选择著录",
-                    1140: "刷新消耗50确认选择",
+                    1140: "剩余次数：2/2刷新消耗50确认选择",
                     470: [(245, "气朔" if len(clicks) > 1 else "岚风"), (475, "雾集")],
                     1067: [(102 + i * 170, "1/5") for i in range(4)],
                     50: "100",
