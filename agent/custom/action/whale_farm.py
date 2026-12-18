@@ -48,7 +48,7 @@ def route_priority(name):
     return PRIORITY.index(name)
 
 
-def choose(a, previous=None, route=None):
+def choose(a, previous=None, route=None, *, candidates=None):
     # Only accept the shard cap warning at entry or when resuming on that dialog.
     if (
         previous in (None, "鲸骨归墟", "确认玉璧残片上限")
@@ -199,6 +199,8 @@ def choose(a, previous=None, route=None):
                     return "最终首领", 360, 546
                 votes[u] = max(votes.get(u, (0, 0)), (score, -i))
         if votes:
+            if candidates is not None:
+                candidates.extend((labels[-v[1]], u, 546) for u, v in votes.items())
             # Rank reachable nodes independently of template ordering.
             i, u = min(
                 ((-v[1], u) for u, v in votes.items()),

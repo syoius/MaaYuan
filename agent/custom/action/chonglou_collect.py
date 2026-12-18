@@ -5,11 +5,56 @@ import subprocess
 import sys
 import time
 
+import cv2 as cv
+import numpy as np
 from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
 
 from .chonglou_books import ALIASES, BAR, BOOKS, OCR, RANKS, read_progress
-from .whale_farm import choose, hit, signature, unchanged
+from .whale_farm import choose, hit, ref, signature, unchanged
+
+
+def seal_portal(frame, blocked=None):
+    """全宽找天通幻境红色名牌，避开不可达的灰色同名节点。"""
+    template = ref("fork")[606:635, 303:417]
+    scores = cv.matchTemplate(frame[585:651], template, cv.TM_CCOEFF_NORMED)
+    # 逐块检查，避免灰色名牌遮蔽其他可达候选。
+    for _ in range(3):
+        _, score, _, (x, y) = cv.minMaxLoc(scores)
+        if score < 0.69:
+            break
+        center = x + 57
+        region = frame[585 + y : 614 + y, x : x + 114].astype(np.int16)
+        blue, green, red = cv.split(region)
+        active = np.count_nonzero((red > 90) & (red - np.maximum(blue, green) > 52))
+        print("天通幻境候选", center, round(score, 3), "红色像素", active, flush=True)
+        if active >= 150:
+            return center
+        if score >= 0.72 and active < 50 and blocked is not None:
+            blocked.append(center)
+        scores[:, max(0, x - 90) : x + 91] = -1
+    return None
+
+
+def seal_route(frame, selected, candidates):
+    blocked = []
+    x = seal_portal(frame, blocked)
+    if x is not None:
+        return "天通幻境", x, 546
+    if blocked and not any(item[0] == "天通幻境" for item in candidates):
+        return "幻境不可达", blocked[0], 546
+    if len(candidates) < 2 or selected[0] == "天通幻境":
+        return selected
+    # 下一排未点亮，只用于选当前可走的同侧分支。
+    scores = cv.matchTemplate(
+        frame[318:385], ref("fork")[606:635, 303:417], cv.TM_CCOEFF_NORMED
+    )
+    _, score, _, (left, _) = cv.minMaxLoc(scores)
+    target = left + 57
+    if score >= 0.72 and abs(target - 360) > 100:
+        print("下一排天通幻境", target, round(score, 3), flush=True)
+        return min([selected, *candidates], key=lambda q: abs(q[1] - target))
+    return selected
 
 
 class Stop(Exception):
@@ -161,11 +206,79 @@ def purchase(items, progress, target, balance):
     return max(choices, default=None)
 
 
+def on_route_map(frame):
+    if not hit(frame, "map", 260, 956, 201, 29, 0.72):
+        return False
+    # 天通幻境中也有选路提示，需排除幻境和其他非选路操作。
+    candidates = []
+    node = choose(frame, None, lambda _: 0, candidates=candidates)
+    return bool(candidates) or bool(node and node[0] == "最终首领")
+
+
+def return_button(frame):
+    if not hit(frame, "done", 277, 160, 162, 72):
+        return None
+    scores = cv.matchTemplate(
+        frame[1000:1100], ref("done")[1026:1067, 453:573], cv.TM_CCOEFF_NORMED
+    )
+    _, score, _, (x, y) = cv.minMaxLoc(scores)
+    if score >= 0.83:
+        return x + 60, y + 1020
+    return None
+
+
+def selected_card(frame, x, top):
+    # 头像外侧的红色选中框，避开密探立绘和属性图标。
+    for offset in (-59, 59):
+        strip = frame[top + 12 : top + 130, x + offset - 2 : x + offset + 2].astype(
+            np.int16
+        )
+        blue, green, red = cv.split(strip)
+        if np.mean(red - green) < 12 or np.mean(red - blue) < 3:
+            return False
+    return True
+
+
 class Collection(Screen):
+    def equip_first(self, frame):
+        for top in (792, 1027):
+            for x in (98, 228, 358, 488, 618):
+                require(
+                    hit(frame, "special", 224, 741, 272, 29, 0.78), "未确认密探列表"
+                )
+                if not selected_card(frame, x, top):
+                    self.tap(x, top + 76, 0.9)
+                    frame = self.capture()
+                require(
+                    hit(frame, "special", 224, 741, 272, 29, 0.78), "密探选择页发生变化"
+                )
+                if not selected_card(frame, x, top):
+                    continue
+                self.tap(513, 1216, 1)
+                dialog = self.capture()
+                msg = self.text(dialog, [90, 516, 540, 128])
+                require(
+                    "确认选择" in msg
+                    and "获得祝福" in msg
+                    and "确定" in self.text(dialog, [375, 700, 220, 80]),
+                    "未确认胜形佩装备弹窗",
+                )
+                self.tap(483, 741, 2)
+                after = self.capture()
+                require(
+                    not hit(after, "special", 224, 741, 272, 29, 0.78)
+                    and "确认选择" not in self.text(after, [90, 516, 540, 128]),
+                    "胜形佩装备未完成",
+                )
+                print("胜形佩已确认", msg, flush=True)
+                return
+        raise Stop("可见列表中没有可确认选中的密探")
+
     def home(self):
         a = self.capture()
-        if hit(a, "done", 277, 160, 162, 72) and hit(a, "done", 453, 1026, 120, 41):
-            self.tap(512, 1048, 2)
+        button = return_button(a)
+        if button:
+            self.tap(*button, 2)
             a = self.capture()
         require("旧宅卷宗" in self.text(a, [0, 1175, 158, 87]), "请从活动首页开始")
 
@@ -272,22 +385,49 @@ class Collection(Screen):
         self.tap(65, 65)
 
     def settle(self):
-        self.tap(65, 65)
-        a = self.capture()
-        require(
-            "挑战尚未结束" in self.text(a, [65, 514, 610, 142])
-            and "直接结算" in self.text(a, [370, 697, 236, 90]),
-            "未确认直接结算",
-        )
+        # 地图过渡期间会提前显示选路提示。只重试返回，不重复提交结算。
+        self.wait(1.5)
+        last = None
+        attempts = 0
+        for _ in range(16):
+            a = self.capture()
+            if hit(a, "done", 277, 160, 162, 72):
+                return
+            if on_route_map(a):
+                current = cv.resize(a[460:650], (72, 19), interpolation=cv.INTER_AREA)
+                if last is not None and cv.absdiff(last, current).mean() < 15:
+                    require(attempts < 4, "返回重试三次后仍在选路地图")
+                    attempts += 1
+                    print("提前结算，点击返回", attempts, flush=True)
+                    self.tap(65, 65, 1.6)
+                    last = None
+                    continue
+                last = current
+            else:
+                last = None
+                if "挑战尚未结束" in self.text(
+                    a, [65, 514, 610, 142]
+                ) and "直接结算" in self.text(a, [370, 697, 236, 90]):
+                    break
+            self.wait(0.55)
+        else:
+            raise Stop("未确认直接结算或地图未稳定")
+
         self.tap(485, 741, 2)
-        a = self.capture()
-        if not hit(a, "done", 277, 160, 162, 72):
-            msg = self.text(a, [65, 505, 600, 155])
-            require(
-                "结算" in msg and "确定" in self.text(a, [370, 697, 236, 90]),
-                "未识别结算确认",
-            )
-            self.tap(485, 741, 2)
+        confirmed = False
+        for _ in range(8):
+            a = self.capture()
+            if return_button(a):
+                print("提前结算成功", flush=True)
+                return
+            if not confirmed and not hit(a, "done", 277, 160, 162, 72):
+                msg = self.text(a, [65, 505, 600, 155])
+                if "结算" in msg and "确定" in self.text(a, [370, 697, 236, 90]):
+                    self.tap(485, 741, 2)
+                    confirmed = True
+                    continue
+            self.wait(0.55)
+        raise Stop("未检测到结算页返回地图按钮")
 
     def play(self, params, target):
         seal = params["mode"] == "seal"
@@ -338,10 +478,35 @@ class Collection(Screen):
         last = prev = None
         repeat = 0
         finish = False
+        discarded = 0
         start = time.monotonic()
         for _ in range(650):
             a = self.capture()
-            q = choose(a, last, order.index)
+            candidates = [] if seal else None
+            q = choose(a, last, order.index, candidates=candidates)
+            if (
+                seal
+                and (not q or q[0] in order)
+                and hit(a, "map", 260, 956, 201, 29, 0.72)
+            ):
+                if finish:
+                    print("首次幻境完成，直接结算", flush=True)
+                    self.settle()
+                    return
+                if not q or q[0] in order[3:]:
+                    q = seal_route(a, q, candidates)
+                if q and q[0] == "幻境不可达":
+                    self.wait(0.6)
+                    check = self.capture()
+                    if not hit(check, "map", 260, 956, 201, 29, 0.72):
+                        continue
+                    blocked = []
+                    if seal_portal(check, blocked) is not None or q[1] not in blocked:
+                        continue
+                    print("首个幻境不可达，直接结算", q[1], flush=True)
+                    self.settle()
+                    return
+                print("胜形佩选路", candidates, "选择", q, flush=True)
             if q and q[0] == "商店" and buy and not seal:
                 balance = self.text(a, [408, 50, 108, 57])
                 if not balance.isdecimal() or int(balance) < 300:
@@ -398,7 +563,10 @@ class Collection(Screen):
                 if finish:
                     self.settle()
                     return
-            if n == "著录":
+            if n == "著录" and seal:
+                # 与 WhaleFarm 共用识别结果，直接确认当前选项。
+                self.tap(x, y, 2.3)
+            elif n == "著录":
                 require(not repeat, "选录未生效")
                 cfg = self.ctx.get_node_data("重楼-智能著录")["attach"]
                 self.task(
@@ -409,15 +577,18 @@ class Collection(Screen):
             elif n == "退出商店" and buy:
                 self.shop(target)
             elif n == "传音壁直接放弃":
-                role = self.text(a, [125, 453, 465, 78])
-                if (
-                    seal
-                    and "胜形佩" in role
-                    and "密探记忆碎片" in self.text(a, [175, 84, 370, 86])
+                if seal and (
+                    discarded >= 2 or hit(a, "special", 293, 117, 127, 26, 0.78)
                 ):
-                    print("已遇到", role, flush=True)
+                    require(not finish, "角色胜形佩重复出现")
+                    print("角色胜形佩", self.text(a, [125, 453, 465, 78]), flush=True)
+                    self.equip_first(a)
                     finish = True
-                self.tap(x, y, 2)
+                else:
+                    self.tap(x, y, 2)
+                    if seal:
+                        require(choose(self.capture()) != q, "放弃未生效")
+                        discarded += 1
             else:
                 self.tap(x, y, 8 if n == "开始战斗" else 2.5)
             prev, last = current, n
@@ -440,8 +611,8 @@ class Collection(Screen):
                     return
                 if book and target == "auto":
                     target = goal
-            if params["mode"] == "seal" and target == "auto":
-                _, target = self.atlas(True, True)
+            if params["mode"] == "seal":
+                target = ""
             self.task("重楼-启动")
             self.play(params, target)
             self.home()

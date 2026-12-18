@@ -34,6 +34,10 @@ class CollectionTest(unittest.TestCase):
         for mode in modes[1:3]:
             for key in mode["option"]:
                 self.assertIn(key, opts)
+        for key in ("重楼-著录倾向", "重楼-著录刷新"):
+            self.assertNotIn(key, modes[2]["option"])
+            self.assertIn(key, modes[1]["option"])
+        self.assertIn("重楼-著录刷新", modes[3]["option"])
         levels = opts["重楼-挑战难度"]["cases"]
         self.assertEqual(
             [
@@ -64,6 +68,154 @@ class CollectionTest(unittest.TestCase):
             with self.assertRaisesRegex(actions.Stop, "战斗失败"):
                 actions.Collection.play(ui, dict(mode="challenge", shop="skip"), "")
         ui.tap.assert_called_once_with(1, 2, 8)
+
+    def test_seal_portal(self):
+        template = actions.ref("fork")
+        for x in (124, 199, 360, 539, 594):
+            frame = actions.np.zeros_like(template)
+            frame[606:635, x - 57 : x + 57] = template[606:635, 303:417]
+            self.assertEqual(actions.seal_portal(frame), x)
+            frame[:] = frame[:, :, :1]
+            self.assertIsNone(actions.seal_portal(frame))
+            self.assertEqual(actions.seal_route(frame, None, [])[0], "幻境不可达")
+        self.assertIsNone(actions.seal_portal(actions.ref("choice")))
+
+    def test_next_portal(self):
+        frame = actions.np.zeros_like(actions.ref("fork"))
+        frame[330:359, 483:597] = actions.ref("fork")[606:635, 303:417]
+        left, right = ("护陵兽", 199, 546), ("护陵兽", 539, 546)
+        self.assertEqual(actions.seal_route(frame, left, [left, right]), right)
+        self.assertEqual(actions.seal_route(frame, left, [left]), left)
+        frame[606:635, 143:257] = actions.ref("fork")[606:635, 303:417]
+        self.assertEqual(actions.seal_route(frame, left, [left, right])[0], "天通幻境")
+
+    def test_seal_returns_after_portal(self):
+        ui = Mock()
+        ui.text.return_value = ""
+        wall = ("传音壁直接放弃", 195, 1214)
+        steps = [wall, None, wall, None, wall, ("首领", 360, 546)]
+        with (
+            patch.object(actions, "choose", side_effect=steps),
+            patch.object(
+                actions, "hit", side_effect=lambda a, name, *args: name == "map"
+            ),
+            patch.object(actions, "signature", return_value=None),
+        ):
+            actions.Collection.play(ui, dict(mode="seal", shop="skip"), "")
+        self.assertEqual(ui.tap.call_count, 2)
+        ui.equip_first.assert_called_once()
+        ui.settle.assert_called_once()
+
+    def test_first_available(self):
+        ui = Mock()
+        ui.text.side_effect = ["是否确认选择庞羲获得祝福", "确定", ""]
+        with (
+            patch.object(actions, "hit", side_effect=[True, True, True, True, False]),
+            patch.object(
+                actions, "selected_card", side_effect=[False, False, False, True]
+            ),
+        ):
+            actions.Collection.equip_first(ui, Mock())
+        self.assertEqual(
+            [v.args[:2] for v in ui.tap.call_args_list],
+            [(98, 868), (228, 868), (513, 1216), (483, 741)],
+        )
+
+    def test_return_button(self):
+        frame = actions.ref("done").copy()
+        self.assertEqual(actions.return_button(frame), (513, 1046))
+        button = frame[1026:1067, 453:573].copy()
+        frame[1000:1100] = 0
+        self.assertIsNone(actions.return_button(frame))
+        frame[1026:1067, 293:413] = button
+        self.assertEqual(actions.return_button(frame), (353, 1046))
+
+    def test_seal_blocked(self):
+        ui = Mock()
+        frame = actions.ref("fork").copy()
+        frame[:] = frame[:, :, :1]
+        ui.capture.return_value = frame
+        with (
+            patch.object(actions, "choose", return_value=("护陵兽", 199, 546)),
+            patch.object(actions, "hit", return_value=True),
+        ):
+            actions.Collection.play(ui, dict(mode="seal", shop="skip"), "")
+        ui.tap.assert_not_called()
+        ui.settle.assert_called_once()
+        self.assertEqual(ui.capture.call_count, 2)
+
+    def test_retry_settle(self):
+        ui = Mock()
+        route = actions.ref("map")
+        dialog = actions.np.zeros_like(route)
+        ui.capture.side_effect = [route] * 4 + [dialog, dialog, actions.ref("done")]
+        ui.text.side_effect = ["本次挑战尚未结束", "直接结算", "是否结算", "确定"]
+        actions.Collection.settle(ui)
+        self.assertEqual(
+            [v.args[:2] for v in ui.tap.call_args_list],
+            [(65, 65), (65, 65), (485, 741), (485, 741)],
+        )
+
+    def test_settle_late_dialog(self):
+        ui = Mock()
+        route = actions.ref("map")
+        ui.capture.side_effect = [
+            route,
+            route,
+            route,
+            actions.np.zeros_like(route),
+            actions.ref("done"),
+        ]
+        ui.text.side_effect = ["挑战尚未结束", "直接结算"]
+        actions.Collection.settle(ui)
+        self.assertEqual(
+            [v.args[:2] for v in ui.tap.call_args_list], [(65, 65), (485, 741)]
+        )
+
+    def test_settle_stuck(self):
+        ui = Mock()
+        ui.capture.return_value = actions.ref("map")
+        with self.assertRaisesRegex(actions.Stop, "重试三次"):
+            actions.Collection.settle(ui)
+        self.assertEqual(ui.tap.call_count, 4)
+        self.assertTrue(all(v.args[:2] == (65, 65) for v in ui.tap.call_args_list))
+
+    def test_unknown_settle_screen(self):
+        ui = Mock()
+        ui.capture.return_value = actions.np.zeros_like(actions.ref("map"))
+        ui.text.return_value = ""
+        with self.assertRaises(actions.Stop):
+            actions.Collection.settle(ui)
+        ui.tap.assert_not_called()
+
+    def test_seal_direct_book(self):
+        ui = Mock()
+        page = actions.ref("after")
+        self.assertEqual(actions.choose(page), ("著录", 505, 1200))
+        ui.capture.side_effect = [page, actions.Stop("end")]
+        with self.assertRaisesRegex(actions.Stop, "end"):
+            actions.Collection.play(ui, dict(mode="seal", shop="skip"), "习风祈雨")
+        ui.tap.assert_called_once_with(505, 1200, 2.3)
+        ui.task.assert_not_called()
+        ui.ctx.get_node_data.assert_not_called()
+
+    def test_seal_no_book_atlas(self):
+        ui = Mock()
+        params = dict(mode="seal", target="auto", stop=True, rounds=1)
+        ui.atlas.return_value = (False, "")
+        actions.Collection.collect(ui, params)
+        ui.atlas.assert_called_once_with(False, False)
+        ui.play.assert_called_once_with(params, "")
+
+    def test_other_modes_keep_smart_books(self):
+        for mode in ("book", "challenge"):
+            ui = Mock()
+            ui.ctx.get_node_data.return_value = {"attach": {"refresh": "free"}}
+            ui.capture.side_effect = [actions.ref("after"), actions.Stop("end")]
+            with self.assertRaisesRegex(actions.Stop, "end"):
+                actions.Collection.play(ui, dict(mode=mode, shop="skip"), "习风祈雨")
+            self.assertEqual(ui.task.call_args.args[0], "重楼-智能著录")
+            ui.tap.assert_not_called()
 
     def test_part(self):
         rows = [(96, 231, "魂瓶倾夜"), (39, 974, "魂瓶倾夜·肆"), (566, 1023, "挑战")]
