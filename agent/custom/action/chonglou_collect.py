@@ -1,4 +1,4 @@
-"""杳杳重楼行收集与挑战任务。只从选关页或结算页接管。"""
+"""杳杳重楼行收集与挑战任务。支持指定著录模式从选路、幻境或著录续跑。"""
 
 import re
 import subprocess
@@ -12,6 +12,18 @@ from maa.custom_action import CustomAction
 
 from .chonglou_books import ALIASES, BAR, BOOKS, OCR, RANKS, read_progress
 from .whale_farm import choose, hit, ref, signature, unchanged
+
+
+def book_wall_x(frame):
+    """只检查当前可走的一排，分叉选最左侧亮起的传音璧，终点沿用居中点击。"""
+    # 头像会遮住璧面。只匹配当前行亮起的名牌，避免误点中间灰色分支。
+    row = frame[555:625]
+    scores = cv.matchTemplate(row, ref("portal_wall"), cv.TM_CCOEFF_NORMED)
+    for center in (135, 248, 360, 473, 585):
+        if scores[:, center - 56 : center - 39].max() >= 0.82:
+            return center
+    end = cv.matchTemplate(row[:, 300:420], ref("portal_end"), cv.TM_CCOEFF_NORMED)
+    return 360 if end.max() >= 0.82 else None
 
 
 def seal_portal(frame, blocked=None):
@@ -429,6 +441,81 @@ class Collection(Screen):
             self.wait(0.55)
         raise Stop("未检测到结算页返回地图按钮")
 
+    def book_defeat(self, a):
+        # 与邺城共用失败印章，另兼容通用战败页。
+        stamp = cv.matchTemplate(
+            a[529:679, 445:596], ref("../yecheng/fail"), cv.TM_CCOEFF_NORMED
+        )
+        return (
+            stamp.max() >= 0.82
+            or "去提升" in self.text(a, [291, 826, 136, 54])
+            or bool(
+                re.search(
+                    "战斗失败|挑战失败|战败|败北", self.text(a, [120, 90, 480, 390])
+                )
+            )
+        )
+
+    def finish_book_battle(self, a, timeout):
+        """只在确认战斗状态时退出，等到结算或首页才交还外层次数循环。"""
+        print("收集著录：战斗超时" if timeout else "收集著录：战败", flush=True)
+        exits = 0
+        for _ in range(16):
+            if return_button(a) or "旧宅卷宗" in self.text(a, [0, 1175, 158, 87]):
+                return
+            if on_route_map(a):
+                self.settle()
+                return
+            msg = self.text(a, [60, 480, 600, 197])
+            buttons = self.rows(a, [45, 675, 630, 170])
+            require(
+                not re.search("购买|消耗|重试|复活", msg), "退出战斗时出现其他确认弹窗"
+            )
+            if "挑战尚未结束" in msg and any("直接结算" in t for _, _, t in buttons):
+                self.settle()
+                return
+            confirm = next(
+                (
+                    (x, y)
+                    for x, y, t in buttons
+                    if t in ("确定", "确认", "退出", "退出战斗", "放弃", "撤退")
+                ),
+                None,
+            )
+            if confirm and re.search(
+                "(退出|放弃|离开|撤退|结束).{0,8}(战斗|挑战)|战斗.{0,8}(退出|撤退|放弃)|是否撤退",
+                msg,
+            ):
+                self.tap(*confirm, 2)
+            elif self.book_defeat(a):
+                if "定" in self.text(a, [280, 1080, 160, 100]):
+                    self.tap(360, 1130, 2)
+                else:
+                    self.wait(0.7)
+            elif timeout and (
+                button := next(
+                    (
+                        (x, y)
+                        for x, y, t in buttons
+                        if t in ("退出战斗", "放弃战斗", "撤退")
+                    ),
+                    None,
+                )
+            ):
+                self.tap(*button, 1.6)
+            elif (
+                timeout
+                and exits < 2
+                and not any(t in ("确定", "取消", "确认") for _, _, t in buttons)
+                and "回合" in self.text(a, [440, 0, 280, 112])
+            ):
+                exits += 1
+                self.tap(65, 65, 1.6)
+            else:
+                self.wait(0.7)
+            a = self.capture()
+        raise Stop("战斗结束后未确认结算或返回地图，请接管")
+
     def play(self, params, target):
         seal = params["mode"] == "seal"
         buy = params["shop"] == "buy"
@@ -475,6 +562,10 @@ class Collection(Screen):
         if not buy and not seal:
             order.remove("商店")
             order.append("商店")
+        book = params["mode"] == "book"
+        if book:
+            order.remove("天通幻境")
+            order.append("天通幻境")
         last = prev = None
         repeat = 0
         finish = False
@@ -510,9 +601,20 @@ class Collection(Screen):
             if q and q[0] == "商店" and buy and not seal:
                 balance = self.text(a, [408, 50, 108, 57])
                 if not balance.isdecimal() or int(balance) < 300:
-                    q = choose(
-                        a, last, lambda n: len(order) if n == "商店" else order.index(n)
-                    )
+                    fallback = order.copy()
+                    fallback.remove("商店")
+                    fallback.insert(-1 if book else len(fallback), "商店")
+                    q = choose(a, last, fallback.index)
+            if book and q and q[0] == "幻境":
+                wall = book_wall_x(a)
+                q = ("幻境", wall, 525) if wall is not None else None
+            if book and last == "开始战斗":
+                elapsed = time.monotonic() - start
+                if q and q[0] == "结算":
+                    return
+                if not q and elapsed > 5 and (elapsed >= 300 or self.book_defeat(a)):
+                    self.finish_book_battle(a, elapsed >= 300)
+                    return
             if not q:
                 if (
                     params["mode"] == "challenge"
@@ -599,8 +701,19 @@ class Collection(Screen):
         rounds = str(params["rounds"])
         require(re.fullmatch("[1-9][0-9]{0,8}", rounds), "挑战次数无效")
         book = params["mode"] == "book"
+        remaining = int(rounds)
+        if book and not params["stop"] and params["target"] != "auto":
+            frame = self.capture()
+            node = choose(frame)
+            resume = node[0] if node and node[0] in ("幻境", "著录") else None
+            if not resume and on_route_map(frame):
+                resume = "选路地图"
+            if resume:
+                print("续跑" + resume, flush=True)
+                self.play(params, params["target"])
+                remaining -= 1
         self.home()
-        for _ in range(int(rounds)):
+        for _ in range(remaining):
             target = params["target"]
             if params["mode"] == "challenge":
                 if target == "auto":

@@ -22,6 +22,45 @@ with (
 
 
 class CollectionTest(unittest.TestCase):
+    def test_book_fork(self):
+        frame = actions.np.zeros((1280, 720, 3), dtype="uint8")
+        self.assertIsNone(actions.book_wall_x(frame))
+        for x in (473, 248, 135):
+            frame[570:610, x - 48 : x + 48] = actions.ref("portal_wall")
+            self.assertEqual(actions.book_wall_x(frame), x)
+        frame[:, :300] = 0
+        self.assertEqual(actions.book_wall_x(frame), 473)
+        frame[:] = 0
+        frame[570:610, 312:408] = actions.ref("portal_end")
+        self.assertEqual(actions.book_wall_x(frame), 360)
+
+    def test_resume_book_counts_as_one_round(self):
+        run = Mock()
+        with patch.object(actions, "choose", return_value=("幻境", 360, 525)):
+            actions.Collection.collect(
+                run, dict(rounds=3, mode="book", stop=False, target="候气成律")
+            )
+        self.assertEqual(run.play.call_count, 3)
+        self.assertEqual(run.task.call_count, 2)
+
+    def test_book_abandons_all(self):
+        run = Mock()
+        with (
+            patch.object(
+                actions,
+                "choose",
+                side_effect=[("传音壁直接放弃", 195, 1214)] * 5
+                + [("确认通关", 1, 2), ("结算", 1, 2)],
+            ) as decision,
+            patch.object(actions, "signature", return_value=None),
+            patch.object(actions, "unchanged", return_value=True),
+        ):
+            actions.Collection.play(run, dict(mode="book", shop="skip"), "候气成律")
+        self.assertEqual(run.tap.call_count, 6)
+        run.equip_first.assert_not_called()
+        rank = decision.call_args.args[2]
+        self.assertGreater(rank("天通幻境"), rank("商店"))
+
     def test_interface(self):
         interface = json.loads((ROOT / "assets/interface.json").read_text())
         opts = interface["option"]
@@ -38,6 +77,10 @@ class CollectionTest(unittest.TestCase):
             self.assertNotIn(key, modes[2]["option"])
             self.assertIn(key, modes[1]["option"])
         self.assertIn("重楼-著录刷新", modes[3]["option"])
+        self.assertEqual(modes[1]["option"][0], "重楼-高难关卡")
+        self.assertEqual(opts[modes[1]["option"][0]]["default_case"], "天狗啮晷")
+        self.assertEqual(opts[modes[2]["option"][0]]["default_case"], "鲸骨归墟")
+        self.assertEqual(opts["重楼-高难关卡"]["cases"][1]["option"], ["重楼-挑战难度"])
         levels = opts["重楼-挑战难度"]["cases"]
         self.assertEqual(
             [
@@ -143,6 +186,71 @@ class CollectionTest(unittest.TestCase):
         ui.tap.assert_not_called()
         ui.settle.assert_called_once()
         self.assertEqual(ui.capture.call_count, 2)
+
+    def test_book_timeout_exit(self):
+        ui = Mock()
+        empty = actions.np.zeros_like(actions.ref("map"))
+        ui.capture.side_effect = [empty, actions.ref("map")]
+        ui.book_defeat.return_value = False
+        ui.rows.side_effect = [[], [(220, 741, "取消"), (485, 741, "确定")]]
+        ui.text.side_effect = ["", "", "回合20", "", "是否退出本次战斗？", ""]
+        actions.Collection.finish_book_battle(ui, empty, True)
+        self.assertEqual(
+            [v.args[:2] for v in ui.tap.call_args_list], [(65, 65), (485, 741)]
+        )
+        ui.settle.assert_called_once()
+
+    def test_book_loss_stamp(self):
+        ui = Mock()
+        frame = actions.np.zeros_like(actions.ref("map"))
+        frame[529:669, 445:586] = actions.ref("../yecheng/fail")
+        ui.text.return_value = ""
+        self.assertTrue(actions.Collection.book_defeat(ui, frame))
+        ui.rows.return_value = []
+        ui.text.side_effect = ["", "", "确定"]
+        ui.capture.return_value = actions.ref("done")
+        actions.Collection.finish_book_battle(ui, frame, False)
+        ui.tap.assert_called_once_with(360, 1130, 2)
+        ui.settle.assert_not_called()
+
+    def test_book_unknown_dialog(self):
+        ui = Mock()
+        frame = actions.np.zeros_like(actions.ref("map"))
+        ui.text.side_effect = ["", "是否消耗道具退出战斗"]
+        ui.rows.return_value = [(485, 741, "确定")]
+        with self.assertRaises(actions.Stop):
+            actions.Collection.finish_book_battle(ui, frame, True)
+        ui.tap.assert_not_called()
+
+    def test_three_failed_book_attempts(self):
+        for elapsed in (10, 301):
+            ui = actions.Collection(Mock())
+            ui.capture = Mock(return_value=actions.np.zeros_like(actions.ref("map")))
+            ui.task = Mock()
+            ui.tap = Mock()
+            ui.home = Mock()
+            ui.book_defeat = Mock(return_value=elapsed == 10)
+            ui.finish_book_battle = Mock()
+            with (
+                patch.object(
+                    actions, "choose", side_effect=[("开始战斗", 358, 1174), None] * 3
+                ),
+                patch.object(
+                    actions.time, "monotonic", side_effect=[0, 0, elapsed] * 3
+                ),
+            ):
+                ui.atlas = Mock(return_value=(False, ""))
+                ui.collect(
+                    dict(
+                        rounds=3, mode="book", target="候气成律", stop=True, shop="skip"
+                    )
+                )
+            self.assertEqual(ui.task.call_count, 3)
+            self.assertEqual(ui.home.call_count, 4)
+            self.assertEqual(
+                [c.args[1] for c in ui.finish_book_battle.call_args_list],
+                [elapsed == 301] * 3,
+            )
 
     def test_retry_settle(self):
         ui = Mock()

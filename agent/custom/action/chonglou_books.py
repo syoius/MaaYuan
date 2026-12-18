@@ -48,7 +48,7 @@ def read_progress(rows):
 
 
 def read_cards(rows):
-    rows = [(x, s) for x, s in rows if not re.fullmatch("[a-zA-Z]", s)]
+    rows = [(x, s) for x, s in rows if not re.fullmatch("[a-zA-Z0-9]", s)]
     # 只接受完整的二选一或三选一，防止漏识别中间卡时点错列。
     rows = sorted(rows)
     centers = {2: (245, 475), 3: (130, 360, 590)}.get(len(rows))
@@ -90,6 +90,32 @@ def refresh_kind(mode, footer, score, complete, used):
 def highlighted(frame, x):
     # 被选中的卡片顶部有一条高亮边框。
     return frame[338:342, x - 75 : x + 75, 2].mean() > 115
+
+
+def confirm_card(cards, x, capture, inspect, click, stopping):
+    """锁定本次决策。重读期间不再刷新，也不在候选变化后点击。"""
+    for attempt in range(4):
+        if stopping():
+            return False
+        frame = capture()
+        current, _ = inspect(frame)
+        if current and current != cards:
+            print("著录候选已变化，取消确认", flush=True)
+            return False
+        if current:
+            if highlighted(frame, x):
+                if click(505, 1200):
+                    print("著录已点击确认", cards[x], flush=True)
+                    return True
+                reason = "确认点击失败"
+            else:
+                click(x, 550)
+                reason = "重新选中"
+        else:
+            reason = "识别不完整"
+        print("著录确认复核", attempt + 1, cards[x], reason, flush=True)
+        time.sleep(0.65)
+    return False
 
 
 @AgentServer.custom_action("ChonglouBooks")
@@ -146,6 +172,14 @@ class ChonglouBooks(CustomAction):
         for _ in range(4):
             frame = capture()
             cards, footer = inspect(frame)
+            for retry in range(3):
+                if cards and cards != previous:
+                    break
+                if tasker.stopping:
+                    return False
+                time.sleep(0.5)
+                frame = capture()
+                cards, footer = inspect(frame)
             if not cards or cards == previous:
                 print("重楼：未识别完整著录或刷新未生效，停止操作", flush=True)
                 return False
@@ -175,14 +209,9 @@ class ChonglouBooks(CustomAction):
                     kind = None
             print("重楼著录", cards, progress, kind or cards[x], flush=True)
             if not kind:
-                if not highlighted(frame, x):
-                    if not click(x, 550):
-                        return False
-                    time.sleep(0.65)
-                selected = capture()
-                if inspect(selected)[0] != cards or not highlighted(selected, x):
-                    return False
-                return click(505, 1200)
+                return confirm_card(
+                    cards, x, capture, inspect, click, lambda: tasker.stopping
+                )
 
             if not click(200, 1200):
                 return False
