@@ -90,7 +90,8 @@
         "replace": [
           ["獲", "获"],
           ["獎", "奖"],
-          ["勵", "励"]
+          ["勵", "励"],
+          ["穫", "获"]
         ],
         "roi": [286, 847, 160, 59]
       }
@@ -224,6 +225,7 @@
     "timeout": 300000,
     "focus": "重楼事件-获得奖励",
     "next": [
+      "[JumpBack]重楼事件-空白处关闭",
       "重楼事件-奇遇战斗",
       "重楼事件-选择著录",
       "重楼事件-奇遇-获得奖励",
@@ -282,7 +284,7 @@
     "recognition": {
       "type": "TemplateMatch",
       "param": {
-        "template": "chonglou/speaking.png",
+        "template": ["chonglou/speaking.png", "chonglou/speaking2.png"],
         "green_mask": true,
         "roi": [587, 990, 72, 61],
         "threshold": 0.86,
@@ -313,6 +315,70 @@
       }
     },
     "post_delay": 470
+  },
+  "重楼事件-选择祝福": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ["选择祝福", "祝福"],
+        "replace": [
+          ["選擇", "选择"],
+          ["選", "选"],
+          ["擇", "择"]
+        ],
+        "roi": [231, 114, 259, 145]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [272, 587, 11, 32]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1000,
+    "focus": "重楼事件-选择祝福",
+    "timeout": 5000,
+    "next": [
+      "重楼事件-选择祝福确认",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白"
+    ],
+    "on_error": ["重楼事件-选择祝福", "重楼事件-选择超时"]
+  },
+  "重楼事件-选择祝福确认": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "确认选择",
+        "replace": [
+          ["確", "确"],
+          ["認", "认"],
+          ["選", "选"],
+          ["擇", "择"]
+        ],
+        "roi": [203, 1135, 315, 134]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "focus": "重楼事件-选择祝福",
+    "next": [
+      "重楼事件-奇遇战斗",
+      "重楼事件-选择著录",
+      "重楼事件-奇遇-获得奖励",
+      "重楼事件-下一步",
+      "重楼事件-开始战斗",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白"
+    ],
+    "on_error": ["重楼事件-选择超时"]
   },
   "重楼事件-选择超时": {
     "recognition": {
@@ -400,13 +466,14 @@
       "type": "TemplateMatch",
       "param": {
         "template": "reddot.png",
-        "roi": [69, 1127, 53, 56]
+        "roi": [69, 1127, 53, 56],
+        "threshold": [0.6]
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [-10, -10, 0, 0]
+        "target_offset": [-25, 35, 0, 0]
       }
     },
     "pre_delay": 500,
@@ -486,7 +553,13 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "空白[处處]|[点點][击擊]空白",
+        "expected": ["空白处", "点击空白"],
+        "replace": [
+          ["點", "点"],
+          ["擊", "击"],
+          ["處", "处"],
+          ["自", "白"]
+        ],
         "roi": [210, 974, 300, 161]
       }
     },

@@ -45,7 +45,8 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "守[冢塚]",
+        "expected": "守冢",
+        "replace": [["塚", "冢"]],
         "roi": [300, 844, 134, 63]
       }
     },
@@ -86,12 +87,12 @@
       "[JumpBack]重楼事件-检测对话",
       "[JumpBack]重楼事件-跳过旁白",
       "重楼事件-选择决策",
-      "重楼事件-照影壁",
       "重楼事件-开始战斗",
+      "重楼事件-照影壁",
+      "重楼事件-照影壁选择",
       "重楼事件-助祭台退出",
       "重楼事件-酎金市退出",
       "重楼事件-生祭灯退出",
-      "重楼事件-照影壁文字",
       "重楼网络错误-返回登录",
       "[JumpBack]重楼事件-选择著录",
       "[JumpBack]重楼事件-确定",
@@ -130,12 +131,12 @@
       "重楼事件-酎金市",
       "重楼事件-生祭灯",
       "重楼事件-助祭台",
-      "重楼事件-照影壁",
       "重楼事件-战斗",
       "重楼事件-精英战斗",
       "重楼事件-天通幻境",
       "重楼事件-传音壁",
       "重楼事件-传音壁2",
+      "重楼事件-照影壁",
       "重楼网络错误-返回登录"
     ],
     "on_error": ["重楼事件-选择超时"]
@@ -163,7 +164,8 @@
       "[JumpBack]重楼事件-跳过旁白",
       "重楼事件-结算",
       "重楼网络错误-返回登录",
-      "[JumpBack]重楼事件-确定"
+      "[JumpBack]重楼事件-确定",
+      "重楼事件-黑洞结束退出"
     ],
     "on_error": ["重楼事件-选择超时"]
   },
@@ -171,7 +173,7 @@
     "recognition": {
       "type": "TemplateMatch",
       "param": {
-        "template": "chonglou/final.png",
+        "template": ["chonglou/final.png", "chonglou/final2.png"],
         "green_mask": true,
         "roi": [234, 385, 258, 285],
         "threshold": 0.75,
@@ -199,28 +201,51 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "算",
+        "expected": "结算",
+        "replace": [["結", "结"]],
         "roi": [215, 138, 280, 134]
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target": [310, 1031, 92, 27]
+        "target": [506, 1042, 42, 11]
       }
     },
     "post_delay": 3000,
     "timeout": 300000,
     "focus": "重楼-结算奖励！",
-    "next": ["在重楼界面-0", "重楼网络错误-返回登录"],
+    "next": [
+      "在重楼界面-0",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼-结算返回地图"
+    ],
     "on_error": ["重楼事件-选择超时"]
   },
-  "重楼事件-阶段挑战": {
+  "重楼-结算返回地图": {
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "守[冢塚][阴陰]士",
-        "roi": [288, 591, 164, 66]
+        "expected": ["返回地图", "地图"],
+        "replace": [["圖", "图"]],
+        "roi": [238, 977, 437, 136]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "next": []
+  },
+  "重楼事件-阶段挑战": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/middlebattle.png",
+        "roi": [2, 409, 711, 270],
+        "threshold": 0.75,
+        "order_by": "Score"
       }
     },
     "action": {
@@ -300,7 +325,7 @@
         "green_mask": true,
         "order_by": "Score",
         "roi": [2, 409, 711, 270],
-        "threshold": 0.7
+        "threshold": 0.8
       }
     },
     "action": {
@@ -346,6 +371,7 @@
     "focus": "重楼事件-占验",
     "next": [
       "[JumpBack]重楼事件-空白处关闭",
+      "重楼事件-选择祝福",
       "重楼事件-奇遇-获得奖励",
       "重楼事件-奇遇战斗",
       "重楼事件-占验",
@@ -394,7 +420,7 @@
       "type": "TemplateMatch",
       "param": {
         "template": "chonglou/shengjideng.png",
-        "threshold": 0.75,
+        "threshold": 0.8,
         "green_mask": true,
         "order_by": "Score",
         "roi": [2, 409, 711, 270]
@@ -421,7 +447,8 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "生祭|祭[灯燈]",
+        "expected": ["生祭", "祭灯"],
+        "replace": [["燈", "灯"]],
         "roi": [8, 134, 203, 99]
       }
     },
@@ -572,7 +599,7 @@
       "type": "TemplateMatch",
       "param": {
         "template": "chonglou/shop.png",
-        "threshold": 0.75,
+        "threshold": 0.8,
         "green_mask": true,
         "order_by": "Score",
         "roi": [2, 409, 711, 270]
@@ -628,7 +655,13 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "[选選][择擇]著[录錄]",
+        "expected": "选择著录",
+        "replace": [
+          ["選", "选"],
+          ["擇", "择"],
+          ["錄", "录"],
+          ["録", "录"]
+        ],
         "roi": [215, 128, 286, 116]
       }
     },
@@ -646,6 +679,10 @@
       "type": "OCR",
       "param": {
         "expected": "点击任意",
+        "replace": [
+          ["點", "点"],
+          ["擊", "击"]
+        ],
         "roi": [222, 1086, 190, 106]
       }
     },
@@ -653,13 +690,19 @@
       "type": "Click",
       "param": {}
     },
-    "next": ["重楼刷取", "重楼首页-开始游戏", "重楼网络错误-返回登录"]
+    "next": ["重楼刷取", "重楼首页-开始游戏", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-选择超时"]
   },
   "重楼首页-开始游戏": {
     "recognition": {
       "type": "OCR",
       "param": {
         "expected": "开始游戏",
+        "replace": [
+          ["開", "开"],
+          ["遊", "游"],
+          ["戲", "戏"]
+        ],
         "roi": [236, 1048, 235, 106]
       }
     },
@@ -672,13 +715,18 @@
       "time": 3500,
       "target": [24, 0, 144, 52]
     },
-    "next": ["重楼刷取", "重楼网络错误-返回登录"]
+    "next": ["重楼刷取", "重楼网络错误-返回登录"],
+    "on_error": ["重楼首页-开始游戏", "重楼事件-选择超时"]
   },
   "重楼网络错误-返回登录": {
     "recognition": {
       "type": "OCR",
       "param": {
         "expected": "返回登录",
+        "replace": [
+          ["錄", "录"],
+          ["録", "录"]
+        ],
         "roi": [445, 753, 110, 36]
       }
     },
@@ -695,7 +743,7 @@
         "template": "chonglou/zhaoyingbi.png",
         "green_mask": true,
         "roi": [2, 409, 711, 270],
-        "threshold": 0.75,
+        "threshold": 0.8,
         "order_by": "Score"
       }
     },
@@ -706,7 +754,7 @@
     "post_delay": 2000,
     "next": [
       "[JumpBack]重楼事件-空白处关闭",
-      "重楼事件-选择决策",
+      "重楼事件-照影壁选择",
       "重楼事件-奇遇-获得奖励",
       "重楼事件-下一步",
       "重楼网络错误-返回登录",
@@ -718,47 +766,77 @@
     "timeout": 300000,
     "on_error": ["重楼事件-选择超时"]
   },
-  "重楼事件-选择决策": {
+  "重楼事件-照影壁选择": {
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "决策|決策|照影壁",
-        "roi": [110, 100, 500, 220]
+        "expected": "照影壁",
+        "roi": [243, 127, 247, 115]
       }
     },
     "action": {
-      "type": "DoNothing",
-      "param": {}
+      "type": "Click",
+      "param": {
+        "target": [193, 569, 69, 61]
+      }
     },
-    "post_delay": 500,
-    "next": ["重楼事件-确认决策", "重楼事件-决策选项", "重楼网络错误-返回登录"]
+    "pre_delay": 1000,
+    "post_delay": 1000,
+    "timeout": 5000,
+    "next": ["重楼事件-照影壁确认", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-照影壁选择", "重楼事件-选择超时"]
   },
-  "重楼事件-决策选项": {
+  "重楼事件-照影壁确认": {
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "[决決]策加成|[决決]策|[选選][择擇]",
-        "roi": [34, 327, 652, 773]
+        "expected": "确认",
+        "replace": [
+          ["確", "确"],
+          ["認", "认"]
+        ],
+        "roi": [213, 1023, 293, 159]
       }
     },
     "action": {
       "type": "Click",
       "param": {}
     },
-    "post_delay": 1200,
-    "next": [
-      "重楼事件-确认决策",
-      "重楼事件-下一步",
-      "重楼事件-奇遇-获得奖励",
-      "重楼网络错误-返回登录"
-    ]
+    "post_delay": 500,
+    "next": ["重楼事件-选择决策", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-照影壁确认", "重楼事件-选择超时"]
+  },
+  "重楼事件-选择决策": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "决策",
+        "replace": [["決", "决"]],
+        "roi": [210, 127, 284, 118]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [193, 569, 69, 61]
+      }
+    },
+    "pre_delay": 1000,
+    "post_delay": 1000,
+    "timeout": 5000,
+    "next": ["重楼事件-确认决策", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-选择决策", "重楼事件-选择超时"]
   },
   "重楼事件-确认决策": {
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "[确確][认認]|[选選][择擇]|[确確]定",
-        "roi": [134, 1113, 455, 148]
+        "expected": "确认",
+        "replace": [
+          ["確", "确"],
+          ["認", "认"]
+        ],
+        "roi": [139, 1020, 479, 149]
       }
     },
     "action": {
