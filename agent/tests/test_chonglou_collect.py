@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from maa.agent.agent_server import AgentServer
 
@@ -42,6 +42,28 @@ class CollectionTest(unittest.TestCase):
             ],
             [1, 2, 4, 1],
         )
+
+    def test_challenge_rounds(self):
+        ui = Mock()
+        params = dict(mode="challenge", rounds=3, target="auto", stop=True)
+        actions.Collection.collect(ui, params)
+        ui.atlas.assert_not_called()
+        self.assertEqual(ui.home.call_count, 4)
+        self.assertEqual(ui.play.call_count, 3)
+        ui.play.assert_called_with(params, "")
+
+    def test_challenge_battle_failure(self):
+        ui = Mock()
+        ui.text.return_value = "挑战失败"
+        with (
+            patch.object(actions, "choose", side_effect=[("开始战斗", 1, 2), None]),
+            patch.object(actions, "signature", return_value=None),
+            patch.object(actions, "time") as clock,
+        ):
+            clock.monotonic.side_effect = [0, 1, 9]
+            with self.assertRaisesRegex(actions.Stop, "战斗失败"):
+                actions.Collection.play(ui, dict(mode="challenge", shop="skip"), "")
+        ui.tap.assert_called_once_with(1, 2, 8)
 
     def test_part(self):
         rows = [(96, 231, "魂瓶倾夜"), (39, 974, "魂瓶倾夜·肆"), (566, 1023, "挑战")]

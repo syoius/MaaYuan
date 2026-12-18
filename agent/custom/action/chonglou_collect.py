@@ -1,6 +1,8 @@
-"""杳杳重楼行收集任务。只从选关页或结算页接管。"""
+"""杳杳重楼行收集与挑战任务。只从选关页或结算页接管。"""
 
 import re
+import subprocess
+import sys
 import time
 
 from maa.agent.agent_server import AgentServer
@@ -291,7 +293,20 @@ class Collection(Screen):
         seal = params["mode"] == "seal"
         buy = params["shop"] == "buy"
         order = ["终点", "最终首领", "首领"]
-        if seal:
+        if params["mode"] == "challenge":
+            order += [
+                "商店",
+                "镇墓俑",
+                "护陵兽",
+                "遗赠",
+                "照影壁",
+                "助祭台",
+                "迷雾",
+                "占验",
+                "天通幻境",
+                "生祭灯",
+            ]
+        elif seal:
             order += [
                 "天通幻境",
                 "遗赠",
@@ -334,6 +349,16 @@ class Collection(Screen):
                         a, last, lambda n: len(order) if n == "商店" else order.index(n)
                     )
             if not q:
+                if (
+                    params["mode"] == "challenge"
+                    and last == "开始战斗"
+                    and time.monotonic() - start > 5
+                ):
+                    title = self.text(a, [120, 90, 480, 390])
+                    require(
+                        not re.search("战斗失败|挑战失败|战败|败北", title),
+                        "战斗失败，请接管",
+                    )
                 require(
                     time.monotonic() - start < (300 if last == "开始战斗" else 18),
                     "未识别画面或战斗超时",
@@ -341,7 +366,7 @@ class Collection(Screen):
                 self.wait(0.8)
                 continue
             n, x, y = q
-            print("重楼收集", n, target, flush=True)
+            print("重楼", params["mode"], n, target, flush=True)
             if n == "结算":
                 require(last == "确认通关", "非预期结算")
                 return
@@ -365,7 +390,7 @@ class Collection(Screen):
                 "画面重复",
             )
             if n in order:
-                if params["early"] and target and not seal:
+                if params["mode"] == "book" and params["early"] and target:
                     progress = read_progress(
                         [(u, s) for u, _, s in self.rows(a, [16, 1180, 682, 70])]
                     )
@@ -406,25 +431,51 @@ class Collection(Screen):
         self.home()
         for _ in range(int(rounds)):
             target = params["target"]
-            if params["stop"] or (book and target == "auto"):
+            if params["mode"] == "challenge":
+                if target == "auto":
+                    target = ""
+            elif params["stop"] or (book and target == "auto"):
                 full, goal = self.atlas(book, book and target == "auto")
                 if full and params["stop"]:
                     return
                 if book and target == "auto":
                     target = goal
-            if not book and target == "auto":
+            if params["mode"] == "seal" and target == "auto":
                 _, target = self.atlas(True, True)
             self.task("重楼-启动")
             self.play(params, target)
             self.home()
 
 
+def notify():
+    """仅在异常停机时提示，不更改系统音量。"""
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["/usr/bin/afplay", "/System/Library/Sounds/Glass.aiff"])
+        elif sys.platform == "win32":
+            import winsound
+
+            winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+        else:
+            print("\a", flush=True)
+    except (OSError, RuntimeError) as error:
+        print("声音提醒失败", error, flush=True)
+
+
 @AgentServer.custom_action("ChonglouCollect")
 class ChonglouCollect(CustomAction):
     def run(self, context, argv):
         try:
-            Collection(context).collect(context.get_node_data(argv.node_name)["attach"])
+            params = context.get_node_data(argv.node_name)["attach"]
+            Collection(context).collect(params)
             return True
         except Stop as e:
-            print("重楼收集停止", e, flush=True)
+            print("重楼任务停止", e, flush=True)
+            if (
+                params.get("mode") == "challenge"
+                and params.get("alert", True)
+                and not context.tasker.stopping
+            ):
+                notify()
+
             return False
