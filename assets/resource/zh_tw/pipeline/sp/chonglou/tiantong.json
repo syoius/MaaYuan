@@ -153,7 +153,7 @@
     "recognition": {
       "type": "TemplateMatch",
       "param": {
-        "template": "chonglou/exit.png",
+        "template": ["chonglou/exit.png", "chonglou/exit1.png"],
         "green_mask": true,
         "roi": [44, 390, 649, 284],
         "threshold": 0.75,
@@ -182,9 +182,7 @@
       "type": "OCR",
       "param": {
         "expected": "强",
-        "replace": [
-          ["強", "强"]
-        ],
+        "replace": [["強", "强"]],
         "roi": [255, 357, 215, 87]
       }
     },
