@@ -16916,6 +16916,18 @@
           }
         },
         {
+          "name": "停止任务",
+          "pipeline_override": {
+            "重楼事件-选择超时": {
+              "next": ["stop"],
+              "focus": {
+                "start": "[color:Red]重楼-选择超时！停止任务[/color]",
+                "toast": "重楼-选择超时！已停止任务！"
+              }
+            }
+          }
+        },
+        {
           "name": "关闭游戏",
           "pipeline_override": {
             "重楼事件-选择超时": {
