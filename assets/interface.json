@@ -16958,6 +16958,31 @@
         }
       ]
     },
+    "重楼-最终挑战行为": {
+      "type": "select",
+      "description": "遇到最终战boss后，继续循环任务（适用刷煤与循环集buff）or直接停止任务（适用爬塔解锁关卡）",
+      "cases": [
+        {
+          "name": "继续循环任务",
+          "pipeline_override": {}
+        },
+        {
+          "name": "停止任务",
+          "pipeline_override": {
+            "重楼事件-最终挑战": {
+              "action": {
+                "type": "DoNothing",
+                "param": {}
+              },
+              "pre_delay": 500,
+              "post_delay": 500,
+              "focus": "重楼事件-遇到最终挑战，停止任务，请楼主手动前往攻打！",
+              "next": ["stop"]
+            }
+          }
+        }
+      ]
+    },
     "重楼-自定义识别精度": {
       "type": "switch",
       "cases": [
