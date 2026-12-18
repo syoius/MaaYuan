@@ -14,8 +14,25 @@
       "type": "DoNothing",
       "param": {}
     },
-    "next": ["重楼-尝试买金buff"],
-    "on_error": ["重楼-尝试买紫buff"]
+    "next": ["重楼-尝试买金buff"]
+  },
+  "重楼事件-铜斧刃不足": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/lackmoney.png",
+        "roi": [81, 429, 163, 163]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [51, 955, 16, 18]
+      }
+    },
+    "pre_delay": 700,
+    "post_delay": 500,
+    "next": []
   },
   "重楼事件-铜斧刃不足-金": {
     "recognition": {
@@ -69,7 +86,6 @@
         "target": [51, 955, 16, 18]
       }
     },
-    "focus": "铜斧刃不足",
     "pre_delay": 700,
     "post_delay": 500,
     "next": ["重楼购物-退出酎金市"]
@@ -79,7 +95,7 @@
       "type": "OCR",
       "param": {
         "expected": "售",
-        "roi": [68, 429, 138, 270]
+        "roi": [69, 414, 140, 157]
       }
     },
     "action": {
@@ -1043,5 +1059,80 @@
       "[JumpBack]重楼-获得购买奖励"
     ],
     "timeout": 3000
+  },
+  "重楼购物-滑动看蓝": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/inshop.png",
+        "green_mask": true,
+        "roi": [15, 140, 185, 100],
+        "threshold": 0.7,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [640, 870, 5, 5],
+        "end": [640, 540, 5, 5],
+        "duration": 600
+      }
+    },
+    "repeat": 3,
+    "repeat_delay": 500,
+    "post_delay": 800,
+    "next": ["重楼-尝试买蓝buff"]
+  },
+  "重楼购物-滑回顶部": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/inshop.png",
+        "green_mask": true,
+        "roi": [15, 140, 185, 100],
+        "threshold": 0.7,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [640, 540, 5, 5],
+        "end": [640, 870, 5, 5],
+        "duration": 600
+      }
+    },
+    "repeat": 3,
+    "repeat_delay": 500,
+    "post_delay": 800,
+    "next": ["重楼-尝试买紫buff"]
+  },
+  "重楼-尝试买蓝buff-下排": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-零元购",
+      "重楼购物-选择蓝参伐",
+      "重楼购物-选择蓝流光",
+      "重楼购物-选择蓝习风",
+      "重楼购物-选择蓝候气",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ],
+    "on_error": [
+      "重楼购物-滑回顶部",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ]
   }
 }
