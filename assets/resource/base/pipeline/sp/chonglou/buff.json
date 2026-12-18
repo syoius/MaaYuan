@@ -20,7 +20,13 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "[参參]伐|[临臨][斩斬]",
+        "expected": ["参伐", "临斩"],
+        "replace": [
+          ["參", "参"],
+          ["臨", "临"],
+          ["斬", "斩"],
+          ["叄", "参"]
+        ],
         "roi": [20, 697, 680, 125]
       }
     },
@@ -38,7 +44,11 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "[习習][风風]|祈雨",
+        "expected": ["习风", "祈雨"],
+        "replace": [
+          ["習", "习"],
+          ["風", "风"]
+        ],
         "roi": [20, 697, 680, 125]
       }
     },
@@ -56,7 +66,10 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "候[气氣]|成律",
+        "expected": ["候气", "成律"],
+        "replace": [
+          ["氣", "气"]
+        ],
         "roi": [20, 697, 680, 125]
       }
     },
@@ -74,7 +87,10 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "流光|[坠墜]野",
+        "expected": ["流光", "坠野"],
+        "replace": [
+          ["墜", "坠"]
+        ],
         "roi": [20, 697, 680, 125]
       }
     },

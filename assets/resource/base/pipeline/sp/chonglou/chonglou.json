@@ -45,7 +45,10 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "守[冢塚]",
+        "expected": "守冢",
+        "replace": [
+          ["塚", "冢"]
+        ],
         "roi": [300, 844, 134, 63]
       }
     },
@@ -88,6 +91,7 @@
       "重楼事件-选择决策",
       "重楼事件-开始战斗",
       "重楼事件-照影壁",
+      "重楼事件-照影壁选择",
       "重楼事件-助祭台退出",
       "重楼事件-酎金市退出",
       "重楼事件-生祭灯退出",
@@ -240,7 +244,11 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "守[冢塚][阴陰]士",
+        "expected": "守冢阴士",
+        "replace": [
+          ["塚", "冢"],
+          ["陰", "阴"]
+        ],
         "roi": [288, 591, 164, 66]
       }
     },
@@ -321,7 +329,7 @@
         "green_mask": true,
         "order_by": "Score",
         "roi": [2, 409, 711, 270],
-        "threshold": 0.7
+        "threshold": 0.8
       }
     },
     "action": {
@@ -416,7 +424,7 @@
       "type": "TemplateMatch",
       "param": {
         "template": "chonglou/shengjideng.png",
-        "threshold": 0.75,
+        "threshold": 0.8,
         "green_mask": true,
         "order_by": "Score",
         "roi": [2, 409, 711, 270]
@@ -443,7 +451,10 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "生祭|祭[灯燈]",
+        "expected": ["生祭", "祭灯"],
+        "replace": [
+          ["燈", "灯"]
+        ],
         "roi": [8, 134, 203, 99]
       }
     },
@@ -594,7 +605,7 @@
       "type": "TemplateMatch",
       "param": {
         "template": "chonglou/shop.png",
-        "threshold": 0.75,
+        "threshold": 0.8,
         "green_mask": true,
         "order_by": "Score",
         "roi": [2, 409, 711, 270]
@@ -650,7 +661,13 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "[选選][择擇]著[录錄]",
+        "expected": "选择著录",
+        "replace": [
+          ["選", "选"],
+          ["擇", "择"],
+          ["錄", "录"],
+          ["録", "录"]
+        ],
         "roi": [215, 128, 286, 116]
       }
     },
@@ -668,6 +685,10 @@
       "type": "OCR",
       "param": {
         "expected": "点击任意",
+        "replace": [
+          ["點", "点"],
+          ["擊", "击"]
+        ],
         "roi": [222, 1086, 190, 106]
       }
     },
@@ -682,6 +703,11 @@
       "type": "OCR",
       "param": {
         "expected": "开始游戏",
+        "replace": [
+          ["開", "开"],
+          ["遊", "游"],
+          ["戲", "戏"]
+        ],
         "roi": [236, 1048, 235, 106]
       }
     },
@@ -701,6 +727,10 @@
       "type": "OCR",
       "param": {
         "expected": "返回登录",
+        "replace": [
+          ["錄", "录"],
+          ["録", "录"]
+        ],
         "roi": [445, 753, 110, 36]
       }
     },
@@ -717,7 +747,7 @@
         "template": "chonglou/zhaoyingbi.png",
         "green_mask": true,
         "roi": [2, 409, 711, 270],
-        "threshold": 0.75,
+        "threshold": 0.8,
         "order_by": "Score"
       }
     },
@@ -754,7 +784,9 @@
         "target": [193, 569, 69, 61]
       }
     },
-    "post_delay": 500,
+    "pre_delay": 1000,
+    "post_delay": 1000,
+    "timeout": 4000,
     "next": ["重楼事件-照影壁确认", "重楼网络错误-返回登录"],
     "on_error": ["重楼事件-照影壁选择", "重楼事件-选择超时"]
   },
@@ -782,8 +814,10 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": ["決策", "决策"],
-        "replace": [["決", "决"]],
+        "expected": "决策",
+        "replace": [
+          ["決", "决"]
+        ],
         "roi": [210, 127, 284, 118]
       }
     },

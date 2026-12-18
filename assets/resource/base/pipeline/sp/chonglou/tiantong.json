@@ -131,7 +131,11 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "[胜勝]形佩",
+        "expected": "胜形佩",
+        "replace": [
+          ["勝", "胜"],
+          ["珮", "佩"]
+        ],
         "roi": [245, 453, 232, 94]
       }
     },
@@ -177,7 +181,10 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "强|強",
+        "expected": "强",
+        "replace": [
+          ["強", "强"]
+        ],
         "roi": [255, 357, 215, 87]
       }
     },

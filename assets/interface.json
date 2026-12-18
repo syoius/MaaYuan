@@ -11316,6 +11316,15 @@
       "type": "select",
       "cases": [
         {
+          "name": "左上角重开运筹",
+          "pipeline_override": {
+            "重楼事件-选择超时": {
+              "next": ["重楼事件-左上角重开"],
+              "focus": "[color:Red]重楼-选择超时！正在尝试重开运筹！[/color]"
+            }
+          }
+        },
+        {
           "name": "关闭游戏",
           "pipeline_override": {
             "重楼事件-选择超时": {
@@ -11324,15 +11333,6 @@
                 "start": "[color:Red]重楼-选择超时！正在尝试关闭游戏！[/color]",
                 "toast": "重楼-选择超时！正在尝试关闭游戏！"
               }
-            }
-          }
-        },
-        {
-          "name": "左上角重开运筹",
-          "pipeline_override": {
-            "重楼事件-选择超时": {
-              "next": ["重楼事件-左上角重开"],
-              "focus": "[color:Red]重楼-选择超时！正在尝试重开运筹！[/color]"
             }
           }
         }
@@ -11391,7 +11391,7 @@
           "name": "重楼-遗赠识别精度",
           "label": "遗赠识别精度",
           "pipeline_type": "int",
-          "default": "70",
+          "default": "80",
           "verify": "^(100|[1-9]?\\d)$"
         }
       ],
@@ -11484,7 +11484,7 @@
           "name": "重楼-酎金市识别精度",
           "label": "酎金市识别精度",
           "pipeline_type": "int",
-          "default": "75",
+          "default": "80",
           "verify": "^(100|[1-9]?\\d)$"
         }
       ],
@@ -11515,7 +11515,7 @@
           "name": "重楼-照影壁识别精度",
           "label": "照影壁识别精度",
           "pipeline_type": "int",
-          "default": "75",
+          "default": "80",
           "verify": "^(100|[1-9]?\\d)$"
         }
       ],
@@ -11577,7 +11577,7 @@
           "name": "重楼-生祭灯识别精度",
           "label": "生祭灯识别精度",
           "pipeline_type": "int",
-          "default": "75",
+          "default": "80",
           "verify": "^(100|[1-9]?\\d)$"
         }
       ],
