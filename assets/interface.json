@@ -17254,6 +17254,36 @@
         }
       }
     },
+    "重楼-阶段挑战识别精度": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "重楼-阶段挑战识别精度",
+          "label": "阶段挑战识别精度",
+          "pipeline_type": "int",
+          "default": "75",
+          "verify": "^(100|[1-9]?\\d)$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼事件-阶段挑战": {
+          "recognition": {
+            "type": "Custom",
+            "param": {
+              "custom_recognition": "TemplateMatchThreshold",
+              "custom_recognition_param": {
+                "threshold_x100": "{重楼-阶段挑战识别精度}",
+                "template_match_param": {
+                  "template": "chonglou/middlebattle.png",
+                  "roi": [2, 409, 711, 270],
+                  "order_by": "Score"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "重楼-当前节点识别精度": {
       "type": "input",
       "inputs": [
