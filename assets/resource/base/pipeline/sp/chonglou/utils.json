@@ -284,7 +284,7 @@
     "recognition": {
       "type": "TemplateMatch",
       "param": {
-        "template": "chonglou/speaking.png",
+        "template": ["chonglou/speaking.png", "chonglou/speaking2.png"],
         "green_mask": true,
         "roi": [587, 990, 72, 61],
         "threshold": 0.86,
