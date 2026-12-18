@@ -304,7 +304,10 @@
     "recognition": {
       "type": "TemplateMatch",
       "param": {
-        "template": "chonglou/speaking_auto.png",
+        "template": [
+          "chonglou/speaking_auto.png",
+          "chonglou/speaking_auto1.png"
+        ],
         "green_mask": true,
         "roi": [587, 990, 72, 61],
         "threshold": 0.86,
