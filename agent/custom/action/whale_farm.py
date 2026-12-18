@@ -265,7 +265,11 @@ class WhaleFarm(CustomAction):
             repeat = repeat + 1 if n == last and unchanged(prev, current) else 0
             if repeat >= 2 or streak > 10 or tasker.stopping:
                 return False
-            if not ctl.post_click(int(x), int(y)).wait().succeeded:
+            if n == "著录" and argv.node_name == "重楼-智能刷取":
+                selection = context.run_task("重楼-智能著录")
+                if not selection or not selection.status.succeeded:
+                    return False
+            elif not ctl.post_click(int(x), int(y)).wait().succeeded:
                 return False
             prev, last = current, n
             start = time.monotonic()

@@ -1,4 +1,21 @@
 {
+  "重楼-任务": {
+    "recognition": { "type": "DirectHit", "param": {} },
+    "next": ["WhaleFarm"]
+  },
+  "重楼-智能刷取": {
+    "recognition": { "type": "DirectHit", "param": {} },
+    "action": { "type": "Custom", "param": { "custom_action": "WhaleFarm" } },
+    "attach": { "rounds": "1" }
+  },
+  "重楼-智能著录": {
+    "recognition": { "type": "DirectHit", "param": {} },
+    "action": { "type": "Custom", "param": { "custom_action": "ChonglouBooks" } },
+    "attach": { "refresh": "free", "preferred": "" }
+  },
+  "重楼-著录文字": {
+    "recognition": { "type": "OCR", "param": { "expected": "" } }
+  },
   "WhaleFarm": {
     "recognition": { "type": "DirectHit", "param": {} },
     "action": { "type": "Custom", "param": { "custom_action": "WhaleFarm" } },

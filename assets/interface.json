@@ -580,10 +580,11 @@
       ]
     },
     {
-      "name": "鲸骨归墟 · 速刷封泥",
-      "entry": "WhaleFarm",
-      "description": "仅简中 720×1280。请先配队并开启自动战斗。从活动首页、本关地图或结算页启动。中途接管计入次数。",
-      "option": ["鲸骨归墟-刷取次数"]
+      "name": "杳杳重楼行",
+      "entry": "重楼-任务",
+      "default_check": false,
+      "description": "仅简中 720×1280。默认鲸骨归墟速刷封泥。刷取前请配队并开启自动战斗，从活动首页、本关地图或结算页启动，中途接管计入次数。开局与天赋从活动首页或结算页启动，开局后停在获得决策页。单次选录从选择著录页启动。",
+      "option": ["重楼-运行模式"]
     },
     {
       "name": "🏰 邺城之战V3",
@@ -604,13 +605,6 @@
         "战斗超时自动关闭游戏",
         "邺城-自定义识别精度"
       ]
-    },
-    {
-      "name": "杳杳重楼行 · 开局与天赋",
-      "entry": "重楼-启动",
-      "default_check": false,
-      "description": "仅简中竖屏，从活动选关页或结算页启动。可先升级旧宅卷宗，再按指定难度和驭时器开局，停在获得决策页。只升级请选择「仅升级天赋」。",
-      "option": ["重楼-挑战难度", "重楼-指定驭时器", "重楼-升级天赋树"]
     },
     {
       "name": "🌾 望祈丰年",
@@ -708,6 +702,125 @@
     }
   ],
   "option": {
+    "重楼-运行模式": {
+      "type": "select",
+      "default_case": "鲸骨归墟 · 速刷封泥",
+      "cases": [
+        {
+          "name": "鲸骨归墟 · 速刷封泥",
+          "option": [
+            "鲸骨归墟-刷取次数"
+          ],
+          "pipeline_override": {
+            "重楼-任务": {
+              "next": [
+                "WhaleFarm"
+              ]
+            }
+          }
+        },
+        {
+          "name": "鲸骨归墟 · 智能选录",
+          "option": [
+            "鲸骨归墟-刷取次数",
+            "重楼-指定著录",
+            "重楼-著录刷新"
+          ],
+          "pipeline_override": {
+            "重楼-任务": {
+              "next": [
+                "重楼-智能刷取"
+              ]
+            }
+          }
+        },
+        {
+          "name": "开局与天赋",
+          "option": [
+            "重楼-挑战难度",
+            "重楼-指定驭时器",
+            "重楼-升级天赋树"
+          ],
+          "pipeline_override": {
+            "重楼-任务": {
+              "next": [
+                "重楼-启动"
+              ]
+            }
+          }
+        },
+        {
+          "name": "单次智能选择著录",
+          "option": [
+            "重楼-指定著录",
+            "重楼-著录刷新"
+          ],
+          "pipeline_override": {
+            "重楼-任务": {
+              "next": [
+                "重楼-智能著录"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "重楼-指定著录": {
+      "type": "input",
+      "description": "按兄妹队推荐排序。可填一篇完整名称优先拿取，未出现时仍按推荐选择。",
+      "inputs": [
+        {
+          "name": "preferred_book",
+          "label": "优先篇名（可留空）",
+          "default": "",
+          "pipeline_type": "string"
+        }
+      ],
+      "pipeline_override": {
+        "重楼-智能著录": {
+          "attach": {
+            "preferred": "{preferred_book}"
+          }
+        }
+      }
+    },
+    "重楼-著录刷新": {
+      "type": "select",
+      "default_case": "仅免费刷新",
+      "description": "无指定命中、升阶、核心篇或有效双标签时才尝试刷新。付费需确认首档价格，每个选录页最多消耗 50 铜斧刃。",
+      "cases": [
+        {
+          "name": "不刷新",
+          "pipeline_override": {
+            "重楼-智能著录": {
+              "attach": {
+                "refresh": "off"
+              }
+            }
+          }
+        },
+        {
+          "name": "仅免费刷新",
+          "pipeline_override": {
+            "重楼-智能著录": {
+              "attach": {
+                "refresh": "free"
+              }
+            }
+          }
+        },
+        {
+          "name": "允许额外刷新一次（50 铜斧刃）",
+          "pipeline_override": {
+            "重楼-智能著录": {
+              "attach": {
+                "refresh": "paid"
+              }
+            }
+          }
+        }
+      ]
+    },
     "鲸骨归墟-刷取次数": {
       "type": "input",
       "inputs": [
@@ -719,6 +832,7 @@
         }
       ],
       "pipeline_override": {
+        "重楼-智能刷取": { "attach": { "rounds": "{whale_rounds}" } },
         "WhaleFarm": {
           "attach": {
             "rounds": "{whale_rounds}"
