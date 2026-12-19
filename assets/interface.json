@@ -581,6 +581,13 @@
       ]
     },
     {
+      "name": "杳杳重楼行",
+      "entry": "重楼-任务",
+      "default_check": false,
+      "description": "简中 720×1280，预先配队并开启自动战斗。速刷固定鲸骨归墟，支持局内接管。收集从活动首页或结算页开始，次数按结算计算。收集胜形佩直接确认著录、不刷新，优先走天通幻境，前两枚放弃，角色胜形佩给首个可装备密探，首次幻境完成或确认不可达时直接结算。收集著录和高难默认天狗，从活动首页或结算页启动，使用游戏自动战斗，放弃胜形佩。收集著录战败或战斗超时后尝试自动结算，计入挑战次数。指定著录倾向且关闭全部收集后停止时，可从选路、幻境或著录页续跑。无法确认界面时停止。",
+      "option": ["重楼-运行模式"]
+    },
+    {
       "name": "🏰 邺城之战V3",
       "entry": "邺城刷取",
       "description": "启动后会自动导航进入活动界面，也可在进行中的攻取关卡内启动，会自动接管当前进度继续刷。\n\n走不动路时可在【任务设置-高级】中调整识别精度（可填写0~100之间的整数）\n如识别不到应去的高亮节点，就把对应节点的识别精度改低点\n如一直在点灰色的节点，就把对应节点的识别精度改高点\n\nMaa会强制开启自动战斗，请提前准备好编队。想刷藏兵洞的也需要提前选好首发队员。",
@@ -696,6 +703,523 @@
     }
   ],
   "option": {
+    "重楼-运行模式": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "鲸骨归墟 · 速刷封泥",
+          "option": ["鲸骨归墟-刷取次数"],
+          "pipeline_override": {
+            "重楼-任务": {
+              "next": ["WhaleFarm"]
+            }
+          }
+        },
+        {
+          "name": "收集著录",
+          "option": [
+            "重楼-高难关卡",
+            "重楼-挑战次数",
+            "重楼-指定驭时器",
+            "重楼-升级天赋树",
+            "重楼-著录倾向",
+            "重楼-著录刷新",
+            "重楼-商店行为",
+            "重楼-全部收集后停止",
+            "重楼-目标达成后"
+          ],
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "mode": "book"
+              }
+            },
+            "重楼-任务": {
+              "next": ["重楼-收集"]
+            }
+          }
+        },
+        {
+          "name": "收集胜形佩",
+          "option": [
+            "重楼-挑战难度",
+            "重楼-挑战次数",
+            "重楼-指定驭时器",
+            "重楼-升级天赋树",
+            "重楼-商店行为",
+            "重楼-全部收集后停止"
+          ],
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "mode": "seal",
+                "target": ""
+              }
+            },
+            "重楼-任务": {
+              "next": ["重楼-收集"]
+            }
+          }
+        },
+        {
+          "name": "高难挑战",
+          "option": [
+            "重楼-高难关卡",
+            "重楼-挑战次数",
+            "重楼-指定驭时器",
+            "重楼-升级天赋树",
+            "重楼-高难著录",
+            "重楼-著录刷新",
+            "重楼-商店行为",
+            "重楼-异常提醒"
+          ],
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "mode": "challenge",
+                "stop": false,
+                "early": false,
+                "target": ""
+              }
+            },
+            "重楼-任务": {
+              "next": [
+                "重楼-收集"
+              ]
+            }
+          }
+        }
+      ],
+      "default_case": "鲸骨归墟 · 速刷封泥"
+    },
+    "重楼-高难关卡": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "天狗啮晷",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": [
+                "重楼-选择关卡"
+              ]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [
+                    559,
+                    590,
+                    8,
+                    8
+                  ]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^天狗啮晷$"
+                }
+              }
+            },
+            "重楼-收集": {
+              "attach": {
+                "stage": 3
+              }
+            }
+          }
+        },
+        {
+          "name": "其他关卡（自行选择）",
+          "option": [
+            "重楼-挑战难度"
+          ]
+        }
+      ],
+      "default_case": "天狗啮晷"
+    },
+    "重楼-高难著录": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "兄妹队推荐",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": ""
+              }
+            }
+          }
+        },
+        {
+          "name": "习风祈雨",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "习风祈雨"
+              }
+            }
+          }
+        },
+        {
+          "name": "参伐临斩",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "参伐临斩"
+              }
+            }
+          }
+        },
+        {
+          "name": "流光坠野",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "流光坠野"
+              }
+            }
+          }
+        },
+        {
+          "name": "候气成律",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "候气成律"
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "兄妹队推荐"
+    },
+    "重楼-异常提醒": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "停止并声音提醒",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "alert": true
+              }
+            }
+          }
+        },
+        {
+          "name": "仅停止",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "alert": false
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "停止并声音提醒"
+    },
+    "重楼-著录刷新": {
+      "type": "select",
+      "description": "每个选录页独立计数。付费刷新消耗铜斧刃。",
+      "cases": [
+        {
+          "name": "不刷新",
+          "pipeline_override": {
+            "重楼-智能著录": {
+              "attach": {
+                "refresh": "off"
+              }
+            }
+          }
+        },
+        {
+          "name": "仅免费刷新",
+          "pipeline_override": {
+            "重楼-智能著录": {
+              "attach": {
+                "refresh": "free"
+              }
+            }
+          }
+        },
+        {
+          "name": "免费＋付费一次（50）",
+          "pipeline_override": {
+            "重楼-智能著录": {
+              "attach": {
+                "refresh": "paid"
+              }
+            }
+          }
+        },
+        {
+          "name": "免费＋付费两次（合计150）",
+          "pipeline_override": {
+            "重楼-智能著录": {
+              "attach": {
+                "refresh": "twice"
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "仅免费刷新"
+    },
+    "重楼-挑战次数": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "collection_rounds",
+          "label": "挑战次数",
+          "default": "1",
+          "pipeline_type": "string"
+        }
+      ],
+      "pipeline_override": {
+        "重楼-收集": {
+          "attach": {
+            "rounds": "{collection_rounds}"
+          }
+        }
+      }
+    },
+    "重楼-夔雷初动关卡": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "壹",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "part": 1
+              }
+            }
+          }
+        },
+        {
+          "name": "贰",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "part": 2
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "壹"
+    },
+    "重楼-魂瓶倾夜关卡": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "壹",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "part": 1
+              }
+            }
+          }
+        },
+        {
+          "name": "贰",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "part": 2
+              }
+            }
+          }
+        },
+        {
+          "name": "叁",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "part": 3
+              }
+            }
+          }
+        },
+        {
+          "name": "肆",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "part": 4
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "壹"
+    },
+    "重楼-著录倾向": {
+      "type": "select",
+      "description": "自动补全根据著录图鉴选择未满16的羁绊，进局后从头累计。无倾向按兄妹队推荐。",
+      "cases": [
+        {
+          "name": "自动补全",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "auto"
+              }
+            }
+          }
+        },
+        {
+          "name": "无倾向",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": ""
+              }
+            }
+          }
+        },
+        {
+          "name": "习风祈雨",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "习风祈雨"
+              }
+            }
+          }
+        },
+        {
+          "name": "参伐临斩",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "参伐临斩"
+              }
+            }
+          }
+        },
+        {
+          "name": "流光坠野",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "流光坠野"
+              }
+            }
+          }
+        },
+        {
+          "name": "候气成律",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "target": "候气成律"
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "自动补全"
+    },
+    "重楼-商店行为": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "直接退出",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "shop": "skip"
+              }
+            }
+          }
+        },
+        {
+          "name": "智能购买（消耗铜斧刃）",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "shop": "buy"
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "直接退出"
+    },
+    "重楼-全部收集后停止": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "开启",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "stop": true
+              }
+            }
+          }
+        },
+        {
+          "name": "关闭",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "stop": false
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "开启"
+    },
+    "重楼-目标达成后": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "继续通关",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "early": false
+              }
+            }
+          }
+        },
+        {
+          "name": "提前结算",
+          "pipeline_override": {
+            "重楼-收集": {
+              "attach": {
+                "early": true
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "继续通关"
+    },
+    "鲸骨归墟-刷取次数": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "whale_rounds",
+          "label": "刷取次数",
+          "default": "1",
+          "pipeline_type": "string"
+        }
+      ],
+      "pipeline_override": {
+        "WhaleFarm": {
+          "attach": {
+            "rounds": "{whale_rounds}"
+          }
+        }
+      }
+    },
     "星石识别诊断": {
       "type": "select",
       "description": "星石背包识别未完成、容量校验未通过或同步失败时，发送脱敏错误码、分区数量与耗时，以及最多 4 张仅含星石列表区域的截图。截图不含顶部玩家信息；摘要不含星石名称、OCR 原文、连接码、账号 ID 或完整日志。默认开启；未填写连接码或手动停止时不发送，上传失败不影响任务。关闭后在下次星石任务读取配置时删除本地待传星石诊断。",
@@ -10443,6 +10967,301 @@
           }
         }
       }
+    },
+    "重楼-挑战难度": {
+      "type": "select",
+      "description": "仅选择已解锁关卡。星刻错行暂不支持。",
+      "cases": [
+        {
+          "name": "鲸骨归墟",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [447, 1130, 8, 8]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^鲸骨归墟$"
+                }
+              }
+            },
+            "重楼-收集": {
+              "attach": {
+                "stage": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "夔雷初动",
+          "option": ["重楼-夔雷初动关卡"],
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [107, 802, 8, 8]
+                }
+              },
+              "next": ["重楼-子关卡"]
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^夔雷初动$"
+                }
+              }
+            },
+            "重楼-收集": {
+              "attach": {
+                "stage": 1
+              }
+            },
+            "重楼-子关卡": {
+              "timeout": 7000,
+              "next": ["重楼-上限提示", "重楼-驭时器入口"]
+            }
+          }
+        },
+        {
+          "name": "魂瓶倾夜",
+          "option": ["重楼-魂瓶倾夜关卡"],
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [217, 371, 8, 8]
+                }
+              },
+              "next": ["重楼-子关卡"]
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^魂瓶倾夜$"
+                }
+              }
+            },
+            "重楼-收集": {
+              "attach": {
+                "stage": 2
+              }
+            },
+            "重楼-子关卡": {
+              "timeout": 7000,
+              "next": ["重楼-上限提示", "重楼-驭时器入口"]
+            }
+          }
+        },
+        {
+          "name": "天狗啮晷",
+          "pipeline_override": {
+            "重楼-准备完成": {
+              "next": ["重楼-选择关卡"]
+            },
+            "重楼-选择关卡": {
+              "action": {
+                "param": {
+                  "target": [559, 590, 8, 8]
+                }
+              }
+            },
+            "重楼-难度名称": {
+              "recognition": {
+                "param": {
+                  "expected": "^天狗啮晷$"
+                }
+              }
+            },
+            "重楼-收集": {
+              "attach": {
+                "stage": 3
+              }
+            }
+          }
+        }
+      ],
+      "default_case": "鲸骨归墟"
+    },
+    "重楼-指定驭时器": {
+      "type": "select",
+      "description": "不变沿用当前选择。指定时会复核名称，未解锁或不匹配则停止。",
+      "default_case": "不变",
+      "cases": [
+        {
+          "name": "不变",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-前往开辟"]
+            }
+          }
+        },
+        {
+          "name": "测影圭表",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [132, 534, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "测影圭表"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用测影圭表"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "相时日晷",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [348, 534, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "相时日晷"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用相时日晷"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "推演星盘",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [581, 534, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "推演星盘"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用推演星盘"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "观天浑象",
+          "pipeline_override": {
+            "重楼-驭时器入口": {
+              "next": ["重楼-选择驭时器"]
+            },
+            "重楼-选择驭时器": {
+              "action": {
+                "param": {
+                  "target": [124, 802, 8, 8]
+                }
+              }
+            },
+            "重楼-已选名称": {
+              "recognition": {
+                "param": {
+                  "expected": "观天浑象"
+                }
+              }
+            },
+            "重楼-确认文案": {
+              "recognition": {
+                "param": {
+                  "expected": "确认选择使用观天浑象"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "重楼-升级天赋树": {
+      "type": "select",
+      "description": "开启将消耗封泥。先升级有红点的有限节点，再按优先顺序升级无限天赋，每次任务最多确认 100 次。",
+      "default_case": "不自动升级",
+      "cases": [
+        {
+          "name": "不自动升级",
+          "pipeline_override": {
+            "重楼-首页分流": {
+              "next": ["重楼-准备完成"]
+            }
+          }
+        },
+        {
+          "name": "生命优先",
+          "pipeline_override": {
+            "重楼-首页分流": {
+              "next": ["重楼-进入卷宗"]
+            },
+            "重楼-检查红点": {
+              "next": ["重楼-生命可点", "重楼-攻击可点", "重楼-退出卷宗"]
+            }
+          }
+        },
+        {
+          "name": "攻击优先",
+          "pipeline_override": {
+            "重楼-首页分流": {
+              "next": ["重楼-进入卷宗"]
+            },
+            "重楼-检查红点": {
+              "next": ["重楼-攻击可点", "重楼-生命可点", "重楼-退出卷宗"]
+            }
+          }
+        }
+      ]
     },
     "邺城-刷哪层": {
       "type": "select",

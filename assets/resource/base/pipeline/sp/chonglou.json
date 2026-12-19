@@ -1,0 +1,454 @@
+{
+  "重楼-启动": {
+    "recognition": {"type": "DirectHit", "param": {}},
+    "next": ["重楼-返回地图", "重楼-首页分流"],
+    "timeout": 10000
+  },
+  "重楼-返回地图": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [204, 120, 315, 122], "expected": "运筹结算"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [395, 958, 246, 168], "expected": "返回地图"}}}
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [510, 1043, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-首页分流"]
+  },
+  "重楼-活动首页": {
+    "recognition": {"type": "OCR", "param": {"roi": [0, 1175, 158, 87], "expected": "旧宅卷宗"}}
+  },
+  "重楼-首页分流": {
+    "recognition": {"type": "OCR", "param": {"roi": [0, 1175, 158, 87], "expected": "旧宅卷宗"}},
+    "next": ["重楼-准备完成"]
+  },
+  "重楼-准备完成": {
+    "recognition": {"type": "OCR", "param": {"roi": [0, 1175, 158, 87], "expected": "旧宅卷宗"}},
+    "next": ["重楼-选择关卡"]
+  },
+  "重楼-选择关卡": {
+    "recognition": {"type": "OCR", "param": {"roi": [0, 1175, 158, 87], "expected": "旧宅卷宗"}},
+    "action": {"type": "Click", "param": {"target": [447, 1130, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-难度名称"],
+    "timeout": 5000
+  },
+  "重楼-难度名称": {
+    "recognition": {"type": "OCR", "param": {"roi": [0, 835, 330, 90], "expected": "^鲸骨归墟$"}},
+    "next": ["重楼-进入挑战"]
+  },
+  "重楼-进入挑战": {
+    "recognition": {"type": "OCR", "param": {"roi": [499, 971, 155, 188], "expected": "挑战"}},
+    "action": {"type": "Click", "param": {"target": [563, 1066, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-上限提示", "重楼-驭时器入口"],
+    "timeout": 7000
+  },
+  "重楼-上限提示": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [78, 512, 567, 125], "expected": "玉璧残片.*上限"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [367, 700, 243, 86], "expected": "确定"}}}
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [483, 739, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-驭时器入口"]
+  },
+  "重楼-驭时器入口": {
+    "recognition": {"type": "OCR", "param": {"roi": [135, 314, 451, 88], "expected": "选择本次要使用的驭时器"}},
+    "next": ["重楼-前往开辟"]
+  },
+  "重楼-选择驭时器": {
+    "recognition": {"type": "OCR", "param": {"roi": [135, 314, 451, 88], "expected": "选择本次要使用的驭时器"}},
+    "action": {"type": "Click", "param": {"target": [132, 534, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-已选名称"],
+    "timeout": 4500
+  },
+  "重楼-已选名称": {
+    "recognition": {"type": "OCR", "param": {"roi": [38, 1076, 201, 78], "expected": "测影圭表"}},
+    "next": ["重楼-前往开辟"]
+  },
+  "重楼-前往开辟": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [135, 314, 451, 88], "expected": "选择本次要使用的驭时器"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [215, 1130, 300, 115], "expected": "前往开辟"}}}
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [356, 1185, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-确认文案"],
+    "timeout": 6000
+  },
+  "重楼-确认文案": {
+    "recognition": {"type": "OCR", "param": {"roi": [80, 520, 570, 110], "expected": "确认选择使用"}},
+    "next": ["重楼-确认开辟"]
+  },
+  "重楼-确认开辟": {
+    "recognition": {"type": "OCR", "param": {"roi": [367, 700, 243, 86], "expected": "确定"}},
+    "action": {"type": "Click", "param": {"target": [481, 738, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-获得决策"],
+    "timeout": 25000
+  },
+  "重楼-获得决策": {
+    "recognition": {"type": "OCR", "param": {"roi": [222, 136, 288, 111], "expected": "获得[决決]策"}},
+    "focus": "开局准备完成。"
+  },
+  "重楼-进入卷宗": {
+    "recognition": {"type": "OCR", "param": {"roi": [0, 1175, 158, 87], "expected": "旧宅卷宗"}},
+    "action": {"type": "Click", "param": {"target": [58, 1182, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-检查红点"]
+  },
+  "重楼-检查红点": {
+    "recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}},
+    "next": ["重楼-生命可点", "重楼-攻击可点", "重楼-退出卷宗"],
+    "max_hit": 100
+  },
+  "重楼-生命可点": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [524, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          }
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [481, 311, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-生命无限", "重楼-生命有限"],
+    "timeout": 4500
+  },
+  "重楼-生命无限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [418, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [524, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [36, 1073, 200, 67], "expected": "无限天赋"}}}
+        ]
+      }
+    },
+    "next": ["重楼-攻击检查有限", "重楼-生命升级无限"]
+  },
+  "重楼-生命有限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [418, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [524, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {
+            "recognition": {"type": "OCR", "param": {"roi": [35, 1064, 203, 82], "expected": "^(?!.*无限)[一-龥]{2,8}$"}}
+          }
+        ]
+      }
+    },
+    "next": ["重楼-确认有限"]
+  },
+  "重楼-生命检查有限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [524, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          }
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [481, 311, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-生命有限", "重楼-攻击切回"],
+    "timeout": 4500
+  },
+  "重楼-生命切回": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [168, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [274, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [36, 1073, 200, 67], "expected": "无限天赋"}}}
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [481, 311, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-生命升级无限"],
+    "timeout": 4500
+  },
+  "重楼-生命升级无限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [418, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [524, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [36, 1073, 200, 67], "expected": "无限天赋"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [218, 979, 475, 64], "expected": "生命"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [575, 54, 108, 52], "expected": "^[1-9][0-9]{2,}$"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [385, 1124, 93, 46], "expected": "^100$"}}}
+        ]
+      }
+    },
+    "next": ["重楼-确认升级"],
+    "max_hit": 100
+  },
+  "重楼-攻击可点": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [274, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          }
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [231, 311, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-攻击无限", "重楼-攻击有限"],
+    "timeout": 4500
+  },
+  "重楼-攻击无限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [168, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [274, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [36, 1073, 200, 67], "expected": "无限天赋"}}}
+        ]
+      }
+    },
+    "next": ["重楼-生命检查有限", "重楼-攻击升级无限"]
+  },
+  "重楼-攻击有限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [168, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [274, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {
+            "recognition": {"type": "OCR", "param": {"roi": [35, 1064, 203, 82], "expected": "^(?!.*无限)[一-龥]{2,8}$"}}
+          }
+        ]
+      }
+    },
+    "next": ["重楼-确认有限"]
+  },
+  "重楼-攻击检查有限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [274, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          }
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [231, 311, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-攻击有限", "重楼-生命切回"],
+    "timeout": 4500
+  },
+  "重楼-攻击切回": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [418, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [524, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [36, 1073, 200, 67], "expected": "无限天赋"}}}
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [231, 311, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-攻击升级无限"],
+    "timeout": 4500
+  },
+  "重楼-攻击升级无限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [168, 313, 27, 20], "lower": [150, 140, 130], "upper": [255, 255, 255], "count": 60}
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {"roi": [274, 284, 24, 25], "lower": [208, 83, 30], "upper": [255, 146, 85], "count": 40}
+            }
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [36, 1073, 200, 67], "expected": "无限天赋"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [218, 979, 475, 64], "expected": "攻击"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [575, 54, 108, 52], "expected": "^[1-9][0-9]{2,}$"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [385, 1124, 93, 46], "expected": "^100$"}}}
+        ]
+      }
+    },
+    "next": ["重楼-确认升级"],
+    "max_hit": 100
+  },
+  "重楼-确认有限": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {
+            "recognition": {"type": "OCR", "param": {"roi": [35, 1064, 203, 82], "expected": "^(?!.*无限)[一-龥]{2,8}$"}}
+          },
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}}
+        ]
+      }
+    },
+    "next": ["重楼-确认升级"]
+  },
+  "重楼-确认升级": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {"recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}}},
+          {"recognition": {"type": "OCR", "param": {"roi": [219, 1160, 279, 76], "expected": "确认选择"}}}
+        ]
+      }
+    },
+    "action": {"type": "Click", "param": {"target": [355, 1188, 8, 8]}},
+    "post_delay": 2000,
+    "next": ["重楼-生命升级无限", "重楼-攻击升级无限", "重楼-检查红点", "重楼-退出卷宗"],
+    "max_hit": 100
+  },
+  "重楼-退出卷宗": {
+    "recognition": {"type": "OCR", "param": {"roi": [8, 138, 260, 95], "expected": "旧宅卷宗"}},
+    "action": {"type": "Click", "param": {"target": [61, 61, 8, 8]}},
+    "post_delay": 1100,
+    "next": ["重楼-准备完成"]
+  }
+}
