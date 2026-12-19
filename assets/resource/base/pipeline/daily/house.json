@@ -110,7 +110,9 @@
     },
     "action": {
       "type": "Click",
-      "param": {}
+      "param": {
+        "target": [10, 10, 700, 1200]
+      }
     },
     "pre_delay": 500,
     "post_delay": 5000,
