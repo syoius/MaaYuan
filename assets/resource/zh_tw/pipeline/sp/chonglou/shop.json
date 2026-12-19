@@ -174,7 +174,6 @@
     "post_delay": 2000,
     "timeout": 3000,
     "next": [
-      "重楼-买不起金buff",
       "重楼事件-铜斧刃不足-金",
       "[JumpBack]重楼-确认购买-2",
       "[JumpBack]重楼-获得购买奖励",
@@ -202,7 +201,6 @@
     "post_delay": 2000,
     "timeout": 3000,
     "next": [
-      "重楼-买不起紫buff",
       "重楼事件-铜斧刃不足-紫",
       "[JumpBack]重楼-确认购买-2",
       "[JumpBack]重楼-获得购买奖励",
@@ -230,7 +228,6 @@
     "post_delay": 2000,
     "timeout": 3000,
     "next": [
-      "重楼-买不起蓝buff",
       "重楼事件-铜斧刃不足-蓝",
       "[JumpBack]重楼-确认购买-2",
       "[JumpBack]重楼-获得购买奖励",
@@ -1022,10 +1019,29 @@
   },
   "重楼-零元购": {
     "recognition": {
-      "type": "OCR",
+      "type": "Or",
       "param": {
-        "expected": "^0$",
-        "roi": [109, 717, 95, 56]
+        "any_of": [
+          {
+            "recognition": {
+              "type": "TemplateMatch",
+              "param": {
+                "template": "chonglou/shop_zero.png",
+                "roi": [119, 721, 53, 47],
+                "threshold": 0.8
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": ["^0$"],
+                "roi": [109, 717, 95, 56]
+              }
+            }
+          }
+        ]
       }
     },
     "action": {
@@ -1034,34 +1050,55 @@
     },
     "post_delay": 1500,
     "focus": "零元购模式启动，开始扫货",
+    "timeout": 4000,
     "next": [
       "重楼事件-铜斧刃不足-蓝",
       "重楼事件-买空了",
       "[JumpBack]重楼-获得购买奖励",
       "[JumpBack]重楼-零元购-扫货"
     ],
-    "on_error": ["重楼购物-退出酎金市"],
-    "timeout": 4000
+    "on_error": ["重楼购物-退出酎金市"]
   },
   "重楼-零元购-扫货": {
     "recognition": {
-      "type": "OCR",
+      "type": "Or",
       "param": {
-        "expected": "^0$",
-        "roi": [109, 717, 95, 56]
+        "any_of": [
+          {
+            "recognition": {
+              "type": "TemplateMatch",
+              "param": {
+                "template": "chonglou/shop_zero.png",
+                "roi": [109, 717, 95, 56],
+                "threshold": 0.8
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": ["^0$", "^20$"],
+                "roi": [109, 717, 95, 56]
+              }
+            }
+          }
+        ]
       }
     },
     "action": {
       "type": "Click",
       "param": {}
     },
+    "timeout": 3000,
+    "pre_delay": 800,
     "next": [
       "重楼-确认购买-2",
       "重楼-确认购买蓝",
       "[JumpBack]重楼事件-激活著录强化",
       "[JumpBack]重楼-获得购买奖励"
     ],
-    "timeout": 3000
+    "on_error": ["null"]
   },
   "重楼购物-滑动看蓝": {
     "recognition": {
