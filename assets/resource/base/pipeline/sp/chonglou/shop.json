@@ -386,7 +386,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -395,13 +395,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -439,7 +439,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -448,13 +448,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -495,7 +495,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -504,13 +504,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -551,7 +551,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -560,13 +560,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -603,7 +603,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -612,13 +612,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -656,7 +656,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -665,13 +665,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -712,7 +712,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -721,13 +721,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -768,7 +768,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -777,13 +777,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -820,7 +820,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -829,13 +829,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -873,7 +873,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -882,13 +882,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -929,7 +929,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -938,13 +938,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
@@ -985,7 +985,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -60, 14, 7],
+                "roi_offset": [-7, -85, 14, 35],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -994,13 +994,13 @@
             }
           }
         ],
-        "box_index": 0
+        "box_index": 1
       }
     },
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [0, 108, 0, 0]
+        "target_offset": [10, 0, -20, 0]
       }
     },
     "pre_delay": 500,
