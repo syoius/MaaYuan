@@ -1,0 +1,1137 @@
+{
+  "重楼事件-购物测试": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/inshop.png",
+        "green_mask": true,
+        "roi": [15, 140, 185, 100],
+        "threshold": 0.7,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": ["重楼-尝试买金buff"]
+  },
+  "重楼事件-铜斧刃不足": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/lackmoney.png",
+        "roi": [81, 429, 163, 163]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [51, 955, 16, 18]
+      }
+    },
+    "pre_delay": 700,
+    "post_delay": 500,
+    "next": []
+  },
+  "重楼事件-铜斧刃不足-金": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/lackmoney.png",
+        "roi": [81, 429, 163, 163]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [51, 955, 16, 18]
+      }
+    },
+    "pre_delay": 700,
+    "post_delay": 500,
+    "next": ["重楼-尝试买紫buff"],
+    "on_error": ["重楼事件-铜斧刃不足-金"]
+  },
+  "重楼事件-铜斧刃不足-紫": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/lackmoney.png",
+        "roi": [81, 429, 163, 163]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [51, 955, 16, 18]
+      }
+    },
+    "pre_delay": 700,
+    "post_delay": 500,
+    "next": ["重楼-尝试买蓝buff"],
+    "on_error": ["重楼事件-铜斧刃不足-紫"]
+  },
+  "重楼事件-铜斧刃不足-蓝": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/lackmoney.png",
+        "roi": [81, 429, 163, 163]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [51, 955, 16, 18]
+      }
+    },
+    "pre_delay": 700,
+    "post_delay": 500,
+    "next": ["重楼购物-退出酎金市"]
+  },
+  "重楼事件-买空了": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "售",
+        "roi": [69, 414, 140, 157]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": ["重楼购物-退出酎金市"]
+  },
+  "重楼购物-退出酎金市": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/inshop.png",
+        "green_mask": true,
+        "roi": [15, 140, 185, 100],
+        "threshold": 0.7,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [43, 45, 45, 41]
+      }
+    },
+    "pre_delay": 500,
+    "timeout": 300000,
+    "focus": "重楼事件-酎金市退出",
+    "next": [
+      "重楼事件-下一步",
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白"
+    ],
+    "on_error": ["重楼事件-选择超时"]
+  },
+  "重楼-尝试买金buff": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-零元购",
+      "重楼购物-选择金参伐",
+      "重楼购物-选择金流光",
+      "重楼购物-选择金习风",
+      "重楼购物-选择金候气",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ],
+    "on_error": ["重楼-尝试买紫buff"]
+  },
+  "重楼-确认购买金": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "购买",
+        "replace": [
+          ["購", "购买"],
+          ["買", "购买"]
+        ],
+        "roi": [303, 939, 114, 63]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 3000,
+    "next": [
+      "重楼-买不起金buff",
+      "重楼事件-铜斧刃不足-金",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买金buff"]
+  },
+  "重楼-确认购买紫": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "购买",
+        "replace": [
+          ["購", "购买"],
+          ["買", "购买"]
+        ],
+        "roi": [303, 939, 114, 63]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 3000,
+    "next": [
+      "重楼-买不起紫buff",
+      "重楼事件-铜斧刃不足-紫",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买紫buff"]
+  },
+  "重楼-确认购买蓝": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "购买",
+        "replace": [
+          ["購", "购买"],
+          ["買", "购买"]
+        ],
+        "roi": [303, 939, 114, 63]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 3000,
+    "next": [
+      "重楼-买不起蓝buff",
+      "重楼事件-铜斧刃不足-蓝",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买蓝buff"]
+  },
+  "重楼-确认购买-2": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "定",
+        "roi": [452, 741, 99, 60]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000
+  },
+  "重楼-获得购买奖励": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "common_reward.png",
+        "green_mask": true,
+        "threshold": 0.6,
+        "roi": [5, 3, 713, 526]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [633, 22, 19, 11]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 2000
+  },
+  "重楼-买不起金buff": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/coin.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [663, 131, 14, 20]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 500,
+    "next": ["重楼-尝试买紫buff"]
+  },
+  "重楼-尝试买紫buff": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-紫",
+      "重楼事件-买空了",
+      "重楼-零元购",
+      "重楼购物-选择紫参伐",
+      "重楼购物-选择紫流光",
+      "重楼购物-选择紫习风",
+      "重楼购物-选择紫候气",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ],
+    "on_error": ["重楼-尝试买蓝buff"]
+  },
+  "重楼-买不起紫buff": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/coin.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [663, 131, 14, 20]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 500,
+    "next": ["重楼-尝试买蓝buff"]
+  },
+  "重楼-尝试买蓝buff": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-零元购",
+      "重楼购物-选择蓝参伐",
+      "重楼购物-选择蓝流光",
+      "重楼购物-选择蓝习风",
+      "重楼购物-选择蓝候气",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ],
+    "on_error": ["重楼购物-退出酎金市"]
+  },
+  "重楼-买不起蓝buff": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/coin.png"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [663, 131, 14, 20]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 500,
+    "next": ["重楼购物-退出酎金市"]
+  },
+  "重楼购物-选择金流光": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "流光",
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [6, 48, 83],
+                "upper": [22, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择金色流光坠野",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-金",
+      "重楼事件-买空了",
+      "重楼-确认购买金",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买金buff"]
+  },
+  "重楼购物-选择金候气": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "候气",
+                "replace": [["氣", "气"]],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [6, 48, 83],
+                "upper": [22, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择金色候气成律",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-金",
+      "重楼事件-买空了",
+      "重楼-确认购买金",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买金buff"]
+  },
+  "重楼购物-选择金习风": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "习风",
+                "replace": [
+                  ["習", "习"],
+                  ["風", "风"]
+                ],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [6, 48, 83],
+                "upper": [22, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择金色习风祈雨",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-金",
+      "重楼事件-买空了",
+      "重楼-确认购买金",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买金buff"]
+  },
+  "重楼购物-选择金参伐": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "参伐",
+                "replace": [
+                  ["參", "参"],
+                  ["叄", "参"]
+                ],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [6, 48, 83],
+                "upper": [22, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择金色参伐临斩",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-金",
+      "重楼事件-买空了",
+      "重楼-确认购买金",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买金buff"]
+  },
+  "重楼购物-选择紫流光": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "流光",
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [110, 48, 83],
+                "upper": [131, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择紫色流光坠野",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-紫",
+      "重楼事件-买空了",
+      "重楼-确认购买紫",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买紫buff"]
+  },
+  "重楼购物-选择紫候气": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "候气",
+                "replace": [["氣", "气"]],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [110, 48, 83],
+                "upper": [131, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择紫色候气成律",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-紫",
+      "重楼事件-买空了",
+      "重楼-确认购买紫",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买紫buff"]
+  },
+  "重楼购物-选择紫习风": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "习风",
+                "replace": [
+                  ["習", "习"],
+                  ["風", "风"]
+                ],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [110, 48, 83],
+                "upper": [131, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择紫色习风祈雨",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-紫",
+      "重楼事件-买空了",
+      "重楼-确认购买紫",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买紫buff"]
+  },
+  "重楼购物-选择紫参伐": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "参伐",
+                "replace": [
+                  ["參", "参"],
+                  ["叄", "参"]
+                ],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [110, 48, 83],
+                "upper": [131, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择紫色参伐临斩",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-紫",
+      "重楼事件-买空了",
+      "重楼-确认购买紫",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买紫buff"]
+  },
+  "重楼购物-选择蓝流光": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "流光",
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [89, 48, 83],
+                "upper": [107, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择蓝色流光坠野",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-确认购买蓝",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买蓝buff"]
+  },
+  "重楼购物-选择蓝候气": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "候气",
+                "replace": [["氣", "气"]],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [89, 48, 83],
+                "upper": [107, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择蓝色候气成律",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-确认购买蓝",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买蓝buff"]
+  },
+  "重楼购物-选择蓝习风": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "习风",
+                "replace": [
+                  ["習", "习"],
+                  ["風", "风"]
+                ],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [89, 48, 83],
+                "upper": [107, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择蓝色习风祈雨",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-确认购买蓝",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买蓝buff"]
+  },
+  "重楼购物-选择蓝参伐": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [
+          {
+            "sub_name": "著录类型",
+            "recognition": {
+              "type": "OCR",
+              "param": {
+                "expected": "参伐",
+                "replace": [
+                  ["參", "参"],
+                  ["叄", "参"]
+                ],
+                "roi": [41, 594, 643, 156]
+              }
+            }
+          },
+          {
+            "recognition": {
+              "type": "ColorMatch",
+              "param": {
+                "roi": "著录类型",
+                "roi_offset": [-7, -85, 14, 35],
+                "method": 40,
+                "lower": [89, 48, 83],
+                "upper": [107, 235, 255],
+                "count": 360
+              }
+            }
+          }
+        ],
+        "box_index": 1
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [10, -25, -20, -10]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "focus": "购买著录-选择蓝色参伐临斩",
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-确认购买蓝",
+      "[JumpBack]重楼-确认购买-2",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化"
+    ],
+    "on_error": ["重楼-尝试买蓝buff"]
+  },
+  "重楼-零元购": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "^0$",
+        "roi": [109, 717, 95, 56]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "post_delay": 1500,
+    "focus": "零元购模式启动，开始扫货",
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼-零元购-扫货"
+    ],
+    "on_error": ["重楼购物-退出酎金市"],
+    "timeout": 4000
+  },
+  "重楼-零元购-扫货": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "^0$",
+        "roi": [109, 717, 95, 56]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "next": [
+      "重楼-确认购买-2",
+      "重楼-确认购买蓝",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ],
+    "timeout": 3000
+  },
+  "重楼购物-滑动看蓝": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/inshop.png",
+        "green_mask": true,
+        "roi": [15, 140, 185, 100],
+        "threshold": 0.7,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [640, 870, 5, 5],
+        "end": [640, 540, 5, 5],
+        "duration": 600
+      }
+    },
+    "repeat": 3,
+    "repeat_delay": 500,
+    "post_delay": 800,
+    "next": ["重楼-尝试买蓝buff"]
+  },
+  "重楼购物-滑回顶部": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/inshop.png",
+        "green_mask": true,
+        "roi": [15, 140, 185, 100],
+        "threshold": 0.7,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Swipe",
+      "param": {
+        "begin": [640, 540, 5, 5],
+        "end": [640, 870, 5, 5],
+        "duration": 600
+      }
+    },
+    "repeat": 3,
+    "repeat_delay": 500,
+    "post_delay": 800,
+    "next": ["重楼-尝试买紫buff"]
+  },
+  "重楼-尝试买蓝buff-下排": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼事件-买空了",
+      "重楼-零元购",
+      "重楼购物-选择蓝参伐",
+      "重楼购物-选择蓝流光",
+      "重楼购物-选择蓝习风",
+      "重楼购物-选择蓝候气",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ],
+    "on_error": ["重楼购物-滑回顶部"]
+  }
+}

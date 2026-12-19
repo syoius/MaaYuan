@@ -1,0 +1,152 @@
+{
+  "重楼事件-检查著录": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "著录-选择参伐临斩",
+      "著录-选择流光坠野",
+      "著录-选择习风祈雨",
+      "著录-选择候气成律",
+      "重楼网络错误-返回登录"
+    ]
+  },
+  "著录-选择参伐临斩": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ["参伐", "临斩"],
+        "replace": [
+          ["參", "参"],
+          ["臨", "临"],
+          ["斬", "斩"],
+          ["叄", "参"]
+        ],
+        "roi": [20, 697, 680, 125]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [0, -100, 0, 0]
+      }
+    },
+    "post_delay": 500,
+    "focus": "著录-选择参伐临斩",
+    "next": ["著录-确认选择", "重楼网络错误-返回登录"]
+  },
+  "著录-选择习风祈雨": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ["习风", "祈雨"],
+        "replace": [
+          ["習", "习"],
+          ["風", "风"]
+        ],
+        "roi": [20, 697, 680, 125]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [0, -100, 0, 0]
+      }
+    },
+    "post_delay": 500,
+    "focus": "著录-选择习风祈雨",
+    "next": ["著录-确认选择", "重楼网络错误-返回登录"]
+  },
+  "著录-选择候气成律": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ["候气", "成律"],
+        "replace": [["氣", "气"]],
+        "roi": [20, 697, 680, 125]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [0, -100, 0, 0]
+      }
+    },
+    "post_delay": 500,
+    "focus": "著录-选择候气成律",
+    "next": ["著录-确认选择", "重楼网络错误-返回登录"]
+  },
+  "著录-选择流光坠野": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ["流光", "坠野"],
+        "replace": [["墜", "坠"]],
+        "roi": [20, 697, 680, 125]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [0, -100, 0, 0]
+      }
+    },
+    "post_delay": 500,
+    "focus": "著录-选择流光坠野",
+    "next": ["著录-确认选择", "重楼网络错误-返回登录"]
+  },
+  "著录-确认选择": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "确认",
+        "replace": [
+          ["確", "确"],
+          ["認", "认"]
+        ],
+        "roi": [239, 1151, 401, 93]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 6000,
+    "focus": "著录-确认选择",
+    "next": [
+      "[JumpBack]重楼事件-空白处关闭",
+      "重楼事件-选择祝福",
+      "重楼事件-奇遇-获得奖励",
+      "重楼事件-下一步",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-buff误触"
+    ],
+    "on_error": ["重楼事件-选择著录", "重楼事件-选择超时"]
+  },
+  "重楼事件-buff误触": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "专精",
+        "replace": ["專", "专"],
+        "roi": [230, 225, 261, 82]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [562, 29, 21, 8]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1000
+  }
+}

@@ -1,0 +1,578 @@
+{
+  "重楼事件-开始战斗": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "开始战斗",
+        "replace": [
+          ["開", "开"],
+          ["戰", "战"],
+          ["戦", "战"],
+          ["鬥", "斗"]
+        ],
+        "roi": [290, 1137, 148, 74]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 300000,
+    "focus": "重楼事件-开始战斗",
+    "next": [
+      "重楼事件-战斗中",
+      "重楼事件-战斗胜利",
+      "重楼事件-战斗胜利2",
+      "重楼网络错误-返回登录",
+      "[JumpBack]开一下自动"
+    ],
+    "on_error": ["重楼事件-开始战斗", "重楼事件-选择超时"]
+  },
+  "重楼事件-战斗中": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "回合",
+        "roi": [574, 23, 111, 83]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "post_delay": 1000,
+    "focus": "[color:ForestGreen]重楼-战斗ing[/color]",
+    "timeout": 300000,
+    "next": [
+      "重楼事件-战斗胜利",
+      "重楼事件-战斗胜利2",
+      "重楼事件-战斗失败",
+      "重楼网络错误-返回登录",
+      "[JumpBack]开一下自动"
+    ],
+    "on_error": ["重楼事件-战斗超时"]
+  },
+  "重楼事件-战斗胜利": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "victory.png",
+        "roi": [318, 421, 339, 349]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [301, 1114, 114, 40]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 300000,
+    "focus": "[color:DeepSkyBlue]重楼-战斗胜利！[/color]",
+    "next": [
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白",
+      "重楼事件-黑洞结束退出",
+      "重楼事件-选择著录",
+      "重楼事件-选择祝福",
+      "重楼事件-奇遇-获得奖励",
+      "重楼网络错误-返回登录"
+    ],
+    "on_error": ["重楼事件-战斗胜利", "重楼事件-战斗胜利2", "重楼事件-选择超时"]
+  },
+  "重楼事件-战斗胜利2": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "获得奖励",
+        "replace": [
+          ["獲", "获"],
+          ["獎", "奖"],
+          ["勵", "励"],
+          ["穫", "获"]
+        ],
+        "roi": [286, 847, 160, 59]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [301, 1114, 114, 40]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 300000,
+    "focus": "[color:DeepSkyBlue]重楼-战斗胜利！[/color]",
+    "next": [
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白",
+      "重楼事件-黑洞结束退出",
+      "重楼事件-选择著录",
+      "重楼事件-选择祝福",
+      "重楼事件-奇遇-获得奖励",
+      "重楼网络错误-返回登录"
+    ],
+    "on_error": ["重楼事件-战斗胜利", "重楼事件-战斗胜利2", "重楼事件-选择超时"]
+  },
+  "重楼事件-战斗失败": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "yecheng/fail.png",
+        "roi": [445, 529, 151, 150]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": "[color:Red]重楼-战斗失败！[/color]"
+  },
+  "重楼事件-失败重开": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "定",
+        "roi": [307, 1105, 105, 49]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 300000,
+    "next": [
+      "重楼事件-失败重开检查",
+      "重楼事件-下一步",
+      "重楼网络错误-返回登录"
+    ],
+    "on_error": ["重楼事件-选择超时"]
+  },
+  "重楼事件-失败重开检查": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "特殊效果",
+        "roi": [535, 135, 180, 95]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 300000,
+    "next": ["重楼事件-左上角重开", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-选择超时"]
+  },
+  "重楼事件-左上角重开": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "back.png",
+        "green_mask": true,
+        "threshold": 0.5,
+        "roi": [6, 8, 123, 112]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 300000,
+    "next": ["重楼事件-直接结算", "重楼网络错误-返回登录"],
+    "on_error": ["关闭游戏版本"]
+  },
+  "重楼事件-直接结算": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "直接",
+        "roi": [368, 707, 275, 119]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "next": ["重楼事件-结算", "重楼网络错误-返回登录"]
+  },
+  "重楼事件-奇遇-获得奖励": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "common_reward.png",
+        "green_mask": true,
+        "threshold": 0.5,
+        "roi": [12, 30, 698, 548]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [524, 19, 32, 15]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 2000,
+    "timeout": 300000,
+    "focus": "重楼事件-获得奖励",
+    "next": [
+      "[JumpBack]重楼事件-空白处关闭",
+      "重楼事件-奇遇战斗",
+      "重楼事件-选择著录",
+      "重楼事件-选择祝福",
+      "重楼事件-奇遇-获得奖励",
+      "重楼事件-下一步",
+      "重楼事件-开始战斗",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白"
+    ],
+    "on_error": ["重楼事件-选择超时"]
+  },
+  "重楼事件-奇遇战斗": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "开始",
+        "replace": [
+          ["開", "开"],
+          ["戰", "战"],
+          ["戦", "战"],
+          ["鬥", "斗"]
+        ],
+        "roi": [290, 1137, 148, 74]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [57, 51, 25, 23]
+      }
+    },
+    "timeout": 300000,
+    "next": ["重楼事件-下一步", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-选择超时"]
+  },
+  "重楼事件-激活著录强化": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "强化",
+        "replace": ["強", "强"],
+        "roi": [167, 280, 379, 221]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [596, 125, 45, 28]
+      }
+    },
+    "post_delay": 2000,
+    "focus": "重楼事件-著录强化"
+  },
+  "重楼事件-检测对话": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": ["chonglou/speaking.png", "chonglou/speaking2.png"],
+        "green_mask": true,
+        "roi": [587, 990, 72, 61],
+        "threshold": 0.86,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 650
+  },
+  "重楼事件-跳过旁白": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "chonglou/speaking_auto.png",
+          "chonglou/speaking_auto1.png"
+        ],
+        "green_mask": true,
+        "roi": [587, 990, 72, 61],
+        "threshold": 0.86,
+        "order_by": "Score"
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [293, 902, 121, 30]
+      }
+    },
+    "post_delay": 470
+  },
+  "重楼事件-选择祝福": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ["选择祝福", "祝福"],
+        "replace": [
+          ["選擇", "选择"],
+          ["選", "选"],
+          ["擇", "择"]
+        ],
+        "roi": [215, 128, 286, 116]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [279, 586, 12, 33]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1000,
+    "focus": "重楼事件-选择祝福",
+    "timeout": 5000,
+    "next": [
+      "重楼事件-选择祝福确认",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白"
+    ],
+    "on_error": ["重楼事件-选择祝福", "重楼事件-选择超时"]
+  },
+  "重楼事件-选择祝福确认": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "确认选择",
+        "replace": [
+          ["確", "确"],
+          ["認", "认"],
+          ["選", "选"],
+          ["擇", "择"]
+        ],
+        "roi": [203, 1135, 315, 134]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "pre_delay": 500,
+    "next": [
+      "重楼事件-奇遇战斗",
+      "重楼事件-选择著录",
+      "重楼事件-选择祝福",
+      "重楼事件-奇遇-获得奖励",
+      "重楼事件-下一步",
+      "重楼事件-开始战斗",
+      "重楼网络错误-返回登录",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白"
+    ],
+    "on_error": ["重楼事件-选择超时"]
+  },
+  "重楼事件-选择超时": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 4000,
+    "focus": {
+      "start": "[color:Red]重楼-选择超时！正在尝试关闭游戏！[/color]",
+      "toast": "重楼-选择超时！正在尝试关闭游戏！"
+    },
+    "next": ["关闭游戏版本", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-无法左上角"]
+  },
+  "重楼事件-无法左上角": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "start": "[color:Red]无法点左上角返回，正在尝试关闭游戏[/color]",
+      "toast": "无法点左上角返回，正在尝试关闭游戏"
+    },
+    "next": ["关闭游戏版本", "重楼网络错误-返回登录"]
+  },
+  "重楼事件-战斗超时": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": {
+      "start": "[color:Red]重楼-战斗超时！正在尝试关闭游戏！[/color]",
+      "toast": "重楼-战斗超时！正在尝试关闭游戏！"
+    },
+    "next": ["关闭游戏版本", "重楼网络错误-返回登录"]
+  },
+  "重楼事件-确定": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "定",
+        "roi": [439, 726, 119, 80]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 2000,
+    "focus": "重楼事件-确定 "
+  },
+  "重楼事件-处理奖励弹窗": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "common_reward.png",
+        "green_mask": true,
+        "threshold": 0.5,
+        "roi": [12, 30, 698, 548]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [524, 19, 32, 15]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 2000
+  },
+  "重楼事件-点卷宗": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "reddot.png",
+        "roi": [69, 1127, 53, 56],
+        "threshold": [0.6]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [-25, 35, 0, 0]
+      }
+    },
+    "pre_delay": 500,
+    "timeout": 2000,
+    "next": ["重楼事件-攻击可点", "重楼事件-生命可点", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-点卷宗结束"],
+    "enabled": false
+  },
+  "重楼事件-攻击可点": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "reddot.png",
+        "roi": [253, 269, 63, 56],
+        "threshold": 0.5
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [-40, 25, 0, 0]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "next": ["重楼事件-点点升级", "重楼网络错误-返回登录"]
+  },
+  "重楼事件-生命可点": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "reddot.png",
+        "roi": [506, 269, 63, 56],
+        "threshold": 0.5
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [-40, 25, 0, 0]
+      }
+    },
+    "pre_delay": 500,
+    "post_delay": 1500,
+    "next": ["重楼事件-点点升级", "重楼网络错误-返回登录"]
+  },
+  "重楼事件-点点升级": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [335, 1181, 56, 18]
+      }
+    },
+    "post_delay": 2000,
+    "timeout": 2000,
+    "next": ["重楼事件-攻击可点", "重楼事件-生命可点", "重楼网络错误-返回登录"],
+    "on_error": ["重楼事件-点卷宗结束"]
+  },
+  "重楼事件-点卷宗结束": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [64, 60, 11, 14]
+      }
+    },
+    "next": ["在重楼界面", "重楼网络错误-返回登录"]
+  },
+  "重楼事件-空白处关闭": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": ["空白处", "点击空白"],
+        "replace": [
+          ["點", "点"],
+          ["擊", "击"],
+          ["處", "处"],
+          ["自", "白"]
+        ],
+        "roi": [210, 974, 300, 161]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "post_delay": 1200
+  }
+}
