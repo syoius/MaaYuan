@@ -17031,6 +17031,18 @@
             "重楼事件-选择祝福/升级": {
               "pre_delay": 1500,
               "post_delay": 3500
+            },
+            "重楼-确认购买金": {
+              "pre_delay": 1500,
+              "post_delay": 3500
+            },
+            "重楼-确认购买紫": {
+              "pre_delay": 1500,
+              "post_delay": 3500
+            },
+            "重楼-确认购买蓝": {
+              "pre_delay": 1500,
+              "post_delay": 3500
             }
           }
         },
@@ -17142,6 +17154,18 @@
               "post_delay": 5000
             },
             "重楼事件-选择祝福/升级": {
+              "pre_delay": 3000,
+              "post_delay": 5000
+            },
+            "重楼-确认购买金": {
+              "pre_delay": 3000,
+              "post_delay": 5000
+            },
+            "重楼-确认购买紫": {
+              "pre_delay": 3000,
+              "post_delay": 5000
+            },
+            "重楼-确认购买蓝": {
               "pre_delay": 3000,
               "post_delay": 5000
             }

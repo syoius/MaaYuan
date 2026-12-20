@@ -179,7 +179,7 @@
       "[JumpBack]重楼-获得购买奖励",
       "[JumpBack]重楼事件-激活著录强化"
     ],
-    "on_error": ["重楼-尝试买金buff"]
+    "on_error": ["重楼-确认购买金", "重楼-尝试买金buff"]
   },
   "重楼-确认购买紫": {
     "recognition": {
@@ -206,7 +206,7 @@
       "[JumpBack]重楼-获得购买奖励",
       "[JumpBack]重楼事件-激活著录强化"
     ],
-    "on_error": ["重楼-尝试买紫buff"]
+    "on_error": ["重楼-确认购买紫", "重楼-尝试买紫buff"]
   },
   "重楼-确认购买蓝": {
     "recognition": {
@@ -233,7 +233,7 @@
       "[JumpBack]重楼-获得购买奖励",
       "[JumpBack]重楼事件-激活著录强化"
     ],
-    "on_error": ["重楼-尝试买蓝buff"]
+    "on_error": ["重楼-确认购买蓝", "重楼-尝试买蓝buff"]
   },
   "重楼-确认购买零元购": {
     "recognition": {
@@ -260,7 +260,7 @@
       "[JumpBack]重楼-获得购买奖励",
       "[JumpBack]重楼事件-激活著录强化"
     ],
-    "on_error": ["null"]
+    "on_error": ["重楼-确认购买零元购", "null"]
   },
   "重楼-确认购买-2": {
     "recognition": {
