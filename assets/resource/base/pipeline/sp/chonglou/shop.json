@@ -94,7 +94,8 @@
     "recognition": {
       "type": "OCR",
       "param": {
-        "expected": "售",
+        "expected": ["售", "已拥有", "拥有"],
+        "replace": [["擁", "拥"]],
         "roi": [69, 414, 140, 157]
       }
     },
@@ -130,29 +131,6 @@
       "[JumpBack]重楼事件-跳过旁白"
     ],
     "on_error": ["重楼事件-选择超时"]
-  },
-  "重楼-尝试买金buff": {
-    "recognition": {
-      "type": "DirectHit",
-      "param": {}
-    },
-    "action": {
-      "type": "DoNothing",
-      "param": {}
-    },
-    "timeout": 4000,
-    "next": [
-      "重楼事件-铜斧刃不足-蓝",
-      "重楼事件-买空了",
-      "重楼-零元购",
-      "重楼购物-选择金参伐",
-      "重楼购物-选择金流光",
-      "重楼购物-选择金习风",
-      "重楼购物-选择金候气",
-      "[JumpBack]重楼事件-激活著录强化",
-      "[JumpBack]重楼-获得购买奖励"
-    ],
-    "on_error": ["重楼-尝试买紫buff"]
   },
   "重楼-确认购买金": {
     "recognition": {
@@ -267,7 +245,7 @@
       "type": "OCR",
       "param": {
         "expected": "定",
-        "roi": [452, 741, 99, 60]
+        "roi": [412, 678, 222, 183]
       }
     },
     "action": {
@@ -295,6 +273,29 @@
     },
     "pre_delay": 500,
     "post_delay": 2000
+  },
+  "重楼-尝试买金buff": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "timeout": 4000,
+    "next": [
+      "重楼事件-铜斧刃不足-金",
+      "重楼事件-买空了",
+      "重楼-零元购",
+      "重楼购物-选择金参伐",
+      "重楼购物-选择金流光",
+      "重楼购物-选择金习风",
+      "重楼购物-选择金候气",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ],
+    "on_error": ["重楼-尝试买紫buff"]
   },
   "重楼-买不起金buff": {
     "recognition": {
@@ -413,7 +414,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -428,7 +429,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -30, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -466,7 +467,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -481,7 +482,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -522,7 +523,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -537,7 +538,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -578,7 +579,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [6, 48, 83],
                 "upper": [22, 235, 255],
@@ -593,7 +594,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -630,7 +631,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -645,7 +646,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -683,7 +684,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -698,7 +699,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -739,7 +740,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -754,7 +755,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -795,7 +796,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [110, 48, 83],
                 "upper": [131, 235, 255],
@@ -810,7 +811,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -847,7 +848,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -862,7 +863,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -900,7 +901,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -915,7 +916,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -956,7 +957,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -971,7 +972,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -1012,7 +1013,7 @@
               "type": "ColorMatch",
               "param": {
                 "roi": "著录类型",
-                "roi_offset": [-7, -85, 14, 35],
+                "roi_offset": [-7, -60, 14, 7],
                 "method": 40,
                 "lower": [89, 48, 83],
                 "upper": [107, 235, 255],
@@ -1027,7 +1028,7 @@
     "action": {
       "type": "Click",
       "param": {
-        "target_offset": [10, -25, -20, -10]
+        "target_offset": [10, -35, -20, -5]
       }
     },
     "pre_delay": 500,
@@ -1176,7 +1177,16 @@
     "repeat": 3,
     "repeat_delay": 500,
     "post_delay": 800,
-    "next": ["重楼-尝试买紫buff"]
+    "next": [
+      "重楼事件-铜斧刃不足-蓝",
+      "重楼-零元购",
+      "重楼购物-选择蓝参伐",
+      "重楼购物-选择蓝流光",
+      "重楼购物-选择蓝习风",
+      "重楼购物-选择蓝候气",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼-获得购买奖励"
+    ]
   },
   "重楼-尝试买蓝buff-下排": {
     "recognition": {
@@ -1190,7 +1200,6 @@
     "timeout": 4000,
     "next": [
       "重楼事件-铜斧刃不足-蓝",
-      "重楼事件-买空了",
       "重楼-零元购",
       "重楼购物-选择蓝参伐",
       "重楼购物-选择蓝流光",
