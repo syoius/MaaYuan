@@ -108,15 +108,15 @@ class ChonglouTests(unittest.TestCase):
         self.assertEqual(cards, [Card((C,), 361, 633, "蓝", 1, False, "兰时")])
         read_title.assert_called_once_with((292, 610, 138, 75))
 
-    def fake_shop(self, colors="紫金蓝", free=False):
+    def fake_shop(self, colors="紫金蓝", free=False, count=6):
         s = cl.Session.__new__(cl.Session)
         s.colors, s.order = colors, cl.TAGS
         s.names = None
-        stock = [("甲","金"),("乙","紫"),("丙","紫"),("丁","蓝"),("戊","蓝"),("己","蓝")]
+        stock = [("甲","金"),("乙","紫"),("丙","紫"),("丁","蓝"),("戊","蓝"),("己","蓝")][:count]
         s.move = Mock(side_effect=lambda page: page)
         s.read_shop = Mock(return_value=None)
         def row(frame, page):
-            return [Card((A,), x, 575, color, page, free, title)
+            return [Card((A,), cl.SHOP_COLUMN_CENTERS[x] if free else x, 575, color, page, free, title)
                     for x,(title,color) in enumerate(stock[page*3:page*3+3])]
         s.row = row
         def buy(card):
@@ -130,8 +130,8 @@ class ChonglouTests(unittest.TestCase):
         self.assertTrue(s.shop())
         self.assertEqual([(c.args[0].title, c.args[0].x) for c in s.purchase.call_args_list],
                          [("乙",1),("丙",1),("甲",0),("丁",0),("戊",0),("己",0)])
-        self.assertEqual([c.args[0] for c in s.move.call_args_list], [0,1,0])
-        s.read_shop.assert_not_called()
+        self.assertEqual([c.args[0] for c in s.move.call_args_list], [1,0])
+        s.read_shop.assert_called_once()
 
     def test_insufficient(self):
         for colors, expected in [("紫金蓝","乙丁戊己"),("金紫蓝","甲乙丙丁戊己"),("蓝金紫","丁")]:
@@ -140,13 +140,43 @@ class ChonglouTests(unittest.TestCase):
             self.assertTrue(s.shop())
             self.assertEqual("".join(c.args[0].title for c in s.purchase.call_args_list), expected)
 
+    def test_empty_and_partially_stocked_shop(self):
+        for count in range(6):
+            with self.subTest(count=count):
+                s = self.fake_shop(count=count)
+                self.assertTrue(s.shop())
+                self.assertEqual(s.purchase.call_count, count)
+
     def test_free_sweep(self):
         s = self.fake_shop(free=True)
-        self.assertTrue(s.shop())
-        self.assertEqual("".join(c.args[0].title for c in s.purchase.call_args_list), "丁戊己甲乙丙")
+        s.names = ("乙",)
+        s.ocr = Mock(side_effect=[
+            [Word("甲乙",139,544), Word("乙丙",361,544)],
+            [Word("乙丙",139,544)],
+            [Word("售罄",139,510), Word("甲乙",139,544), Word("还在",361,544)],
+        ])
+        s.purchase = Mock(return_value=("bought", None))
+        with patch.object(cl,"color_at",return_value=""):
+            self.assertTrue(s.shop())
+        self.assertEqual([c.args[0].title for c in s.purchase.call_args_list], ["甲乙", "乙丙"])
+        self.assertEqual([c.args[0].x for c in s.purchase.call_args_list], [139, 139])
+        s.move.assert_not_called()
         words = [Word("甲乙",139,544), Word("20",155,712)]
         with patch.object(cl,"color_at",return_value=""):
             self.assertTrue(cl.shop_cards(None,words,0)[0].free)
+
+    def test_shop_paid_price_overrides_zero_read(self):
+        s = cl.Session.__new__(cl.Session)
+        card = Card((A,), 139, 575)
+        zero = Word("0", 150, 744)
+        paid = Word("1500", 150, 744)
+        s.ocr = Mock(return_value=[zero])
+        self.assertFalse(s.is_free_shop(None, [paid], card))
+        s.ocr.assert_not_called()
+        s.ocr.side_effect = [[zero], [paid]]
+        self.assertFalse(s.is_free_shop(None, [zero], card))
+        s.ocr.side_effect = [[Word("20", 150, 744)], [zero]]
+        self.assertTrue(s.is_free_shop(None, [], card))
 
     def test_shortage_retry(self):
         for count, expected in [(2,"short"),(4,"exit")]:
@@ -156,6 +186,54 @@ class ChonglouTests(unittest.TestCase):
             s.click, s.act = Mock(), Mock()
             self.assertEqual(s.purchase(Card((A,),139,575)), (expected, cl.SHOP if count == 2 else None))
             self.assertEqual(s.act.call_count,min(count,3))
+
+    def test_free_sweep_stops_after_agent_handles_shortage(self):
+        s = self.fake_shop(free=True)
+        s.ocr = Mock(return_value=[Word("甲乙", 139, 544)])
+        s.purchase = Mock(return_value=("short", None))
+        with patch.object(cl, "color_at", return_value="蓝"):
+            self.assertTrue(s.shop())
+        self.assertEqual(s.purchase.call_count, 1)
+        self.assertEqual(s.purchase.call_args.kwargs, {"free_sweep": True})
+        s.move.assert_not_called()
+
+    def test_free_sweep_cancels_paid_confirmation(self):
+        for price, outcome in [("1500", "paid"), ("1,500", "paid"), ("600", "paid"), ("300", "paid"),
+                               ("1560", "uncertain_price"), ("2600", "uncertain_price"),
+                               ("2,600", "uncertain_price")]:
+            with self.subTest(price=price):
+                s = cl.Session.__new__(cl.Session)
+                s.screen = Mock(side_effect=[cl.CONFIRM_PURCHASE, cl.SHOP])
+                s.match = lambda name, im: name == im
+                s.click, s.cancel = Mock(), Mock()
+                s.ocr = Mock(side_effect=[
+                    [Word("确定", 488, 742)],
+                    [Word(f"以{price}个铜斧刃购买横渡", 200, 550)],
+                ])
+                self.assertEqual(s.purchase(Card((A,), 139, 575, title="横渡"), free_sweep=True),
+                                 (outcome, cl.SHOP))
+                s.cancel.assert_called_once_with(cl.CONFIRM_PURCHASE)
+                s.click.assert_called_once()
+
+    def test_free_sweep_resumes_normal_shop_only_for_known_amount(self):
+        for amount, keeps_shopping in [("600", True), ("2600", False)]:
+            with self.subTest(amount=amount):
+                s = self.fake_shop(count=1)
+                initial = object()
+                s.read_shop = Mock(return_value=initial)
+                normal_row = s.row
+                s.row = Mock(side_effect=[
+                    [Card((A,), 139, 575, free=True, title="乙丙")],
+                    normal_row(initial, 0),
+                    normal_row(1, 1),
+                    normal_row(0, 0),
+                    [],
+                ])
+                s.ocr = Mock(return_value=[Word("乙丙", 139, 575), Word(amount, 150, 744)])
+                with patch.object(cl, "color_at", return_value="金"):
+                    self.assertTrue(s.shop())
+                self.assertEqual(s.purchase.call_count, int(keeps_shopping))
+                self.assertEqual(s.move.call_count, 2 if keeps_shopping else 0)
 
     def test_popup_optional(self):
         for extra in [[],["重楼-获得购买奖励","重楼事件-激活著录强化"]]:
@@ -174,31 +252,88 @@ class ChonglouTests(unittest.TestCase):
                         + ["重楼-确认购买-2"] * 2 + [cl.SHOP])
         s.match = lambda name, im: name == im
         s.click = Mock()
-        s.ocr = Mock(return_value=[Word("横渡", 200, 550),
-                                  Word("以1500个铜斧刃购买横渡", 200, 550),
-                                  Word("购买", 361, 972), Word("确定", 489, 744)])
+        s.ocr = Mock(side_effect=[
+            [Word("购买", 361, 972)], [Word("横渡", 350, 550)],
+            [Word("购买", 361, 972)], [Word("横渡", 350, 550)],
+            [Word("确定", 489, 744)], [Word("横渡", 350, 550)],
+            [Word("确定", 489, 744)], [Word("横渡", 350, 550)],
+        ])
         self.assertEqual(s.purchase(Card((A,), 139, 575, "金", 0, False, "横渡")), ("bought", cl.SHOP))
         self.assertEqual([call.args for call in s.click.call_args_list],
                          [(49, 550), (361, 972), (361, 972), (489, 744), (489, 744)])
+        self.assertEqual([call.args[1] for call in s.ocr.call_args_list],
+                         [cl.PURCHASE_BUTTON_ROI, cl.DETAILS_ROI] * 2
+                         + [cl.CONFIRM_BUTTON_ROI, cl.CONFIRM_MESSAGE_ROI] * 2)
 
-    def test_confirmation(self):
-        card = Card((A,),139,575,"金",0,False,"饮虹")
-        self.assertTrue(cl.valid_confirmation("以1500個銅斧刃的價格購買1個【饮虹】",card))
-        for text in ["以1500个铜斧刃购买其他", "购买饮虹", "以1500封泥购买饮虹",
-                     "以11500个铜斧刃购买别的"]:
-            self.assertFalse(cl.valid_confirmation(text,card))
-        self.assertTrue(cl.valid_confirmation("以20个铜斧刃购买饮虹",Card((A,),1,1,free=True,title="饮虹")))
+    def test_detail_unavailable_is_not_purchased(self):
+        for status in ("售罄", "已拥有", "已擁有"):
+            with self.subTest(status=status):
+                s = cl.Session.__new__(cl.Session)
+                s.screen = Mock(side_effect=[cl.PURCHASE, cl.SHOP])
+                s.match = lambda name, im: name == im
+                s.click = Mock()
+                s.dismiss = Mock(side_effect=[True, False])
+                s.ocr = Mock(side_effect=[
+                    [Word("购买", 361, 972)], [Word("横渡", 350, 550), Word(status, 350, 700)],
+                ])
+                self.assertEqual(s.purchase(Card((A,), 139, 575, title="横渡")), ("unavailable", cl.SHOP))
+                s.click.assert_called_once()
 
-    def test_reject_wrong_confirm(self):
+    def test_regular_confirmation_rejects_different_name(self):
         s = cl.Session.__new__(cl.Session)
-        s.screen = Mock(side_effect=["重楼-确认购买-2",cl.SHOP])
+        s.screen = Mock(side_effect=[cl.CONFIRM_PURCHASE, cl.SHOP])
+        s.match = lambda name, im: name == im
+        s.click, s.cancel = Mock(), Mock()
+        s.ocr = Mock(side_effect=[[Word("确定", 489, 744)], [Word("初阳", 350, 550)]])
+        self.assertEqual(s.purchase(Card((A,), 139, 575, title="横渡")), ("cancelled", cl.SHOP))
+        s.cancel.assert_called_once_with(cl.CONFIRM_PURCHASE)
+        s.click.assert_called_once()
+
+    def test_unopened_shop_card_retries_outer_frame(self):
+        s = cl.Session.__new__(cl.Session)
+        s.screen = Mock(side_effect=[cl.SHOP] * 3)
+        s.match = lambda name, im: name == im
+        s.click = Mock()
+        s.ocr = Mock(return_value=[])
+        card = Card((A,), 139, 575, "金", title="横渡")
+        with patch.object(cl, "shop_cards", return_value=[card]):
+            self.assertEqual(s.purchase(card), ("skip", cl.SHOP))
+        self.assertEqual([call.args for call in s.click.call_args_list], [(49, 550)] * 3)
+
+    def test_tag_popup_closes_and_retries_outer_frame(self):
+        s = cl.Session.__new__(cl.Session)
+        tag = "词条说明"
+        s.screen = Mock(side_effect=[tag, cl.SHOP, cl.CONFIRM_PURCHASE, cl.SHOP])
+        s.match = lambda name, im: name == im
+        s.click = Mock()
+        card = Card((A,), 139, 575, "金", title="横渡")
+        def ocr(image, roi, minimum=0.75):
+            if image == tag:
+                return [Word("包含此标签的著录强化", 216, 548)]
+            if roi == cl.CONFIRM_BUTTON_ROI:
+                return [Word("确定", 488, 742)]
+            if roi == cl.CONFIRM_MESSAGE_ROI:
+                return [Word("以0个铜斧刃购买横渡", 200, 550)]
+            return []
+        s.ocr = ocr
+        with patch.object(cl, "shop_cards", return_value=[card]):
+            self.assertEqual(s.purchase(card, free_sweep=True), ("bought", cl.SHOP))
+        self.assertEqual([call.args for call in s.click.call_args_list],
+                         [(49, 550), cl.SHOP_TAG_DISMISS_POINT, (49, 550), (488, 742)])
+
+    def test_free_confirmation_accepts_zero_alias(self):
+        self.assertEqual(cl.confirmation_amounts("以20個銅斧刃購買"), {"20"})
+        self.assertIsNone(cl.free_price_transition({"20"}))
+
+    def test_incomplete_confirmation_button_is_not_clicked(self):
+        s = cl.Session.__new__(cl.Session)
+        s.screen = Mock(return_value=cl.CONFIRM_PURCHASE)
         s.match = lambda name,im: name == im
         s.click = Mock()
-        s.cancel = Mock(return_value=True)
-        s.ocr = lambda im,roi:[Word("以600个铜斧刃购买其他",200,550)]
-        s.purchase(Card((A,),139,575,"金",0,False,"饮虹"))
+        s.ocr = Mock(return_value=[Word("定", 488, 742)])
+        with patch.object(cl.time, "sleep"):
+            self.assertEqual(s.purchase(Card((A,), 139, 575, title="饮虹")), ("exit", None))
         s.click.assert_called_once_with(49, 550, post_delay=1.5)
-        s.cancel.assert_called_once()
 
     def test_priority_slots_only_when_checking(self):
         opts = json.loads((ROOT / "assets/interface.json").read_bytes())["option"]

@@ -22,6 +22,7 @@ COLOR_BAND_HALF_SIZE = (62, 13)  # 从卡名中心向左右各取 62px，向上�
 COLOR_MIN_PIXELS = 360
 CURRENCY = "铜斧刃"
 FREE_AMOUNTS = ("0", "20")
+PAID_AMOUNTS = {"1500", "600", "300"}
 
 # 普通著录选择
 SELECT_LABEL_ROI = (20, 697, 680, 125)  # 框住所有卡片的词条，检查两卡和三卡都覆盖
@@ -44,17 +45,19 @@ SHOP_STATUS_OFFSETS = (-95, 112)  # 相对实际卡名 Y 的状态文字范围
 SHOP_LABEL_OFFSETS = (26, 112)  # 相对实际卡名 Y 的词条范围
 SHOP_PRICE_OFFSET_Y = 169  # 从卡名中心到价格栏中心的纵向距离，仅用于零元购
 SHOP_PRICE_TOLERANCE_Y = 27  # 零元购文字中心允许偏离价格栏中心的距离
-SHOP_FREE_ROI_OFFSET = (-30, 142, 95, 56)  # 以列中心 X 和卡名 Y 为基准的 (dx, dy, 宽, 高)
+SHOP_FREE_ROI_OFFSETS = ((-65, 142, 140, 56), (-55, 135, 128, 70))  # 两个覆盖完整价格的复核框
 SHOP_CLICK_OFFSET = (-90, -25)  # 以列中心 X 和卡名 Y 为基准，点卡片左侧购买外框
 # 元组为 (起点 X, 起点 Y, 终点 X, 终点 Y, 毫秒)，依次用于滑到顶部、滑到底部。
 SHOP_SWIPES = ((640, 540, 640, 870, 600), (640, 870, 640, 540, 600))
 
 # 购买弹窗
-DETAILS_ROI = (50, 205, 620, 730)  # 商品详情中可读到商品名和状态的区域
+DETAILS_ROI = (50, 205, 620, 730)  # 商品详情的卡名和售卖状态
 PURCHASE_BUTTON_ROI = (303, 939, 114, 63)
 CONFIRM_MESSAGE_ROI = (70, 475, 580, 220)  # 二次确认框正文，覆盖商品名和货币字样
 CONFIRM_BUTTON_ROI = (412, 678, 222, 183)
 CANCEL_BUTTON_ROI = (65, 650, 290, 355)
+SHOP_TAG_POPUP_ROI = (75, 505, 540, 80)  # 误点词条后出现的说明标题
+SHOP_TAG_DISMISS_POINT = (63, 174)  # 词条说明窗外的空白处
 
 # Pipeline 节点
 CONFIG = "重楼Agent-著录配置"
@@ -173,6 +176,11 @@ def shop_title(word, top, bottom):
             and not tags([word]) and not unavailable(word.text))
 
 
+def price_texts(words, x, y):
+    return {w.text for w in words if w.text.isdigit() and abs(w.x-x) < SHOP_COLUMN_RADIUS
+            and abs(w.y-y-SHOP_PRICE_OFFSET_Y) <= SHOP_PRICE_TOLERANCE_Y}
+
+
 def shop_cards(image, words, page, names=(), read_title=None):
     cards = []
     title_top, title_bottom = SHOP_TITLE_BANDS[page]
@@ -198,7 +206,8 @@ def shop_cards(image, words, page, names=(), read_title=None):
         label_top, label_bottom = SHOP_LABEL_OFFSETS
         labels = tags(w for w in col if y+label_top <= w.y <= y+label_bottom)
         color = color_at(image, x, y)
-        free = any(w.text in FREE_AMOUNTS and abs(w.y-y-SHOP_PRICE_OFFSET_Y) <= SHOP_PRICE_TOLERANCE_Y for w in col)
+        amounts = price_texts(col, x, y)
+        free = bool(amounts) and amounts.issubset(FREE_AMOUNTS)
         cards.append(Card(labels, x, y, color, page, free, title.text))
     return cards
 
@@ -295,15 +304,27 @@ class Session:
     def row(self, image, page):
         words = self.ocr(image, SHOP_LIST_ROI)
         cards = shop_cards(image, words, page, self.names or (), lambda roi: self.ocr(image, roi))
-        for i, card in enumerate(cards):
-            if card.free:
-                continue
-            # 单独的 0 容易被整块 OCR 漏掉，只对免费标记做一次局部补读。
-            dx, dy, width, height = SHOP_FREE_ROI_OFFSET
-            roi = (card.x+dx, card.y+dy, width, height)
-            if any(w.text in FREE_AMOUNTS for w in self.ocr(image, roi, 0.55)):
-                cards[i] = replace(card, free=True)
+        if page == 0 and cards and cards[0].x == SHOP_COLUMN_CENTERS[0]:
+            card = cards[0]
+            cards[0] = replace(card, free=self.is_free_shop(image, words, card))
         return cards
+
+    def is_free_shop(self, image, words, card):
+        amounts = price_texts(words, card.x, card.y)
+        if amounts.difference(FREE_AMOUNTS):
+            return False
+        # 整片 OCR 可以漏字，但必须有完整价格栏的局部识别支持。
+        votes = int(bool(amounts))
+        local_match = False
+        for dx, dy, width, height in SHOP_FREE_ROI_OFFSETS:
+            roi = (card.x+dx, card.y+dy, width, height)
+            amounts = price_texts(self.ocr(image, roi, 0.55), card.x, card.y)
+            if amounts.difference(FREE_AMOUNTS):
+                return False
+            if amounts:
+                votes += 1
+                local_match = True
+        return local_match and votes >= 2
 
     def act(self, name, hit):
         self.check()
@@ -325,14 +346,16 @@ class Session:
         matches = [word for word in self.ocr(image, roi) if word.text == text]
         return matches[0] if len(matches) == 1 else None
 
-    def purchase(self, card):
+    def purchase(self, card, *, free_sweep=False):
         # 左侧外框直接进入确认，避开词条说明和卡面详情。
         dx, dy = SHOP_CLICK_OFFSET
         self.click(card.x+dx, card.y+dy, post_delay=1.5)
         outcome = "skip"
+        open_attempts = 1
         purchase_attempts = 0
         confirm_attempts = 0
         shortage_attempts = 0
+        tag_dismissals = 0
         for _ in range(14):
             im = self.screen()
             lack = self.match(SHORTAGE, im)
@@ -343,46 +366,75 @@ class Session:
                 outcome = "short"
                 self.act(SHORTAGE, lack)
             elif self.match(CONFIRM_PURCHASE, im):
-                if outcome != "short":
-                    words = self.ocr(im, CONFIRM_MESSAGE_ROI)
-                    message = "".join(w.text for w in sorted(words, key=lambda w: (w.y//25, w.x)))
-                    if valid_confirmation(message, card):
-                        button = self.button(im, CONFIRM_BUTTON_ROI, "确定")
-                        if not button:
-                            time.sleep(0.35)
-                            continue
-                        if confirm_attempts >= 3:
-                            return "exit", None
-                        self.click(button.x, button.y, post_delay=2.0)
-                        confirm_attempts += 1
-                        outcome = "bought"
-                    else:
-                        outcome = "skip"
+                if outcome in ("paid", "uncertain_price", "cancelled"):
+                    self.cancel(im)
+                    continue
+                if outcome in ("short", "unavailable"):
+                    time.sleep(0.35)
+                    continue
+                button = self.button(im, CONFIRM_BUTTON_ROI, "确定")
+                if not button:
+                    time.sleep(0.35)
+                    continue
+                words = self.ocr(im, CONFIRM_MESSAGE_ROI)
+                message = "".join(w.text for w in sorted(words, key=lambda w: (w.y//25, w.x)))
+                if free_sweep:
+                    transition = free_price_transition(confirmation_amounts(message))
+                    if transition:
+                        logger.info("重楼·零元购确认框出现非免费金额，取消购买")
+                        outcome = transition
                         self.cancel(im)
-                else:
-                    time.sleep(0.35)
+                        continue
+                elif not card.title or card.title not in message:
+                    outcome = "cancelled"
+                    self.cancel(im)
+                    continue
+                if confirm_attempts >= 3:
+                    return "exit", None
+                self.click(button.x, button.y, post_delay=2.0)
+                confirm_attempts += 1
+                outcome = "bought"
             elif self.match(PURCHASE, im):
-                # 如果进入了卡面详情，先处理购买按钮，避免误点下方的空白处关闭。
-                if not confirm_attempts and outcome != "short":
-                    info = self.ocr(im, DETAILS_ROI)
-                    if (any(w.text == card.title for w in info)
-                            and not any(unavailable(w.text) for w in info)):
-                        button = self.button(im, PURCHASE_BUTTON_ROI, "购买")
-                        if not button:
-                            time.sleep(0.35)
-                            continue
-                        if purchase_attempts >= 3:
-                            return "exit", None
-                        self.click(button.x, button.y, post_delay=2.0)
-                        purchase_attempts += 1
-                        outcome = "bought"
-                    else:
-                        self.dismiss(im)
-                else:
+                if confirm_attempts or outcome in ("short", "paid", "uncertain_price", "cancelled", "unavailable"):
                     time.sleep(0.35)
+                    continue
+                button = self.button(im, PURCHASE_BUTTON_ROI, "购买")
+                if not button:
+                    time.sleep(0.35)
+                    continue
+                info = self.ocr(im, DETAILS_ROI)
+                if any(unavailable(w.text) for w in info):
+                    outcome = "unavailable"
+                    if not self.dismiss(im):
+                        time.sleep(0.35)
+                    continue
+                if not any(w.text == card.title for w in info):
+                    if not self.dismiss(im):
+                        time.sleep(0.35)
+                    continue
+                if purchase_attempts >= 3:
+                    return "exit", None
+                self.click(button.x, button.y, post_delay=2.0)
+                purchase_attempts += 1
+                outcome = "bought"
+            elif outcome == "skip" and any(
+                "包含此标签的著录强化" in w.text for w in self.ocr(im, SHOP_TAG_POPUP_ROI, 0.65)
+            ):
+                if tag_dismissals >= 2:
+                    return "exit", None
+                self.click(*SHOP_TAG_DISMISS_POINT)
+                tag_dismissals += 1
             elif self.dismiss(im):
                 continue
             elif self.match(SHOP, im):
+                # 商品页没有打开，或关闭误点的词条说明后回到了列表。
+                if outcome == "skip" and not purchase_attempts and not confirm_attempts:
+                    cards = shop_cards(im, self.ocr(im, SHOP_LIST_ROI), card.page, (card.title,))
+                    target = next((c for c in cards if c.same_item(card)), None)
+                    if target and open_attempts < 3:
+                        self.click(target.x+dx, target.y+dy, post_delay=1.5)
+                        open_attempts += 1
+                        continue
                 return outcome, im
             else:
                 time.sleep(0.35)
@@ -395,74 +447,106 @@ class Session:
                 return
         time.sleep(0.35)
 
+    def free_shop(self, image):
+        logger.info("重楼·零元购开始扫货")
+        tried = []
+        for _ in range(len(SHOP_COLUMN_CENTERS) * len(SHOP_TITLE_BANDS)):
+            words = self.ocr(image, SHOP_LIST_ROI)
+            left = SHOP_COLUMN_CENTERS[0]
+            top, bottom = SHOP_TITLE_BANDS[0]
+            status_top, status_bottom = SHOP_STATUS_OFFSETS
+            if any("售罄" in w.text and abs(w.x-left) < SHOP_COLUMN_RADIUS
+                   and top+status_top <= w.y <= bottom+status_bottom for w in words):
+                logger.info("重楼·零元购首格售罄，结束扫货")
+                return "done", None
+            cards = shop_cards(image, words, 0, read_title=lambda roi: self.ocr(image, roi))
+            card = next((c for c in cards if c.x == left), None)
+            if not card or any(card.same_item(old) for old in tried):
+                return "done", None
+            transition = free_price_transition(price_texts(words, card.x, card.y))
+            if transition:
+                return transition, image
+            tried.append(card)
+            result, image = self.purchase(card, free_sweep=True)
+            if result == "exit":
+                return "exit", None
+            if result == "short":
+                logger.info("重楼·零元购遇到铜斧刃不足，结束购物")
+                return "done", None
+            if result in ("paid", "uncertain_price"):
+                return result, image
+            if result == "bought":
+                logger.info(f"重楼·商店已购买  {describe_card(card)}")
+        return "done", None
+
     def shop(self):
         # 计划和购买记录只在这次进店期间存在，退出或异常均不会带到下一家。
-        top = self.row(self.move(0), 0)
+        top_image = self.read_shop()
+        top = self.row(top_image, 0)
+        if top and top[0].x == SHOP_COLUMN_CENTERS[0] and top[0].free:
+            outcome, shop_image = self.free_shop(top_image)
+            if outcome == "exit":
+                return False
+            if outcome == "uncertain_price":
+                logger.info("重楼·零元购读到未确认的金额，结束购物")
+                return True
+            if outcome != "paid":
+                return True
+            logger.info("重楼·零元购读到付费金额，切换到正常购物")
+            top = self.row(shop_image, 0)
+
         page = 1
         visible = self.row(self.move(page), page)
         cards = top + visible
         logger.info("重楼·商店候选  " + (" / ".join(describe_card(c) for c in cards) or "未识别到商品"))
-        history = []
         blocked = set()
-        free = any(c.free for c in cards)
-        if free:
-            plan = sorted((c for c in cards if c.free and c.title in (self.names or ())),
-                          key=lambda c: self.names.index(c.title))
-        else:
-            plan = ranked(cards, self.order, self.colors, self.names)
+        plan = ranked(cards, self.order, self.colors, self.names)
         seen = cards.copy()
-        skipped = []
-        for _ in range(6):
-            if not free:
-                plan = [c for c in plan if c.color not in blocked]
-                if not plan:
-                    break
-            target = plan.pop(0) if plan else None
+        for _ in range(len(SHOP_COLUMN_CENTERS) * len(SHOP_TITLE_BANDS)):
+            plan = [c for c in plan if c.color not in blocked]
+            if not plan:
+                break
+            target = plan.pop(0)
             for attempt in range(2):
                 if attempt:
                     page = 1-page
                     visible = self.row(self.move(page), page)
-                if free and target is None:
-                    card = next((c for c in visible if c.free and not any(
-                        c.same_item(old) for old in history + skipped)), None)
-                else:
-                    card = next((c for c in visible if c.same_item(target)), None)
+                card = next((c for c in visible if c.same_item(target)), None)
                 if card:
                     break
             if not card:
-                if target is None:
-                    break
                 continue
             result, shop_image = self.purchase(card)
             if result == "exit":
                 return False
             if result == "bought":
-                history.append(card)
                 logger.info(f"重楼·商店已购买  {describe_card(card)}")
-            elif result == "short" and not free:
+            elif result == "short":
                 logger.info(f"重楼·商店铜斧刃不足，跳过  {describe_card(card)}")
                 # 铜斧刃不足时，跳过同色和更贵的颜色。颜色未知时只跳过当前商品。
                 if card.color:
                     blocked.update(COLOR_COST_ORDER[COLOR_COST_ORDER.index(card.color):])
-            else:
-                skipped.append(card)
             visible = self.row(shop_image, page)
-            if not free:
-                newly_visible = [c for c in visible if not c.free and not any(c.same_item(old) for old in seen)]
-                if newly_visible:
-                    seen.extend(newly_visible)
-                    plan = ranked(plan + newly_visible, self.order, self.colors, self.names)
-                    logger.info("重楼·商店补识别  " + " / ".join(describe_card(c) for c in newly_visible))
+            newly_visible = [c for c in visible if not c.free and not any(c.same_item(old) for old in seen)]
+            if newly_visible:
+                seen.extend(newly_visible)
+                plan = ranked(plan + newly_visible, self.order, self.colors, self.names)
+                logger.info("重楼·商店补识别  " + " / ".join(describe_card(c) for c in newly_visible))
         return True
 
 
-def valid_confirmation(text, card):
+def confirmation_amounts(text):
     text = text.translate(TRANSLATE)
-    if not (card.title and card.title in text and "购买" in text and CURRENCY in text):
-        return False
-    amounts = "|".join(map(re.escape, FREE_AMOUNTS))
-    return not card.free or bool(re.search(rf"(?<![0-9])(?:{amounts})个?{re.escape(CURRENCY)}", text))
+    amounts = re.findall(rf"(?<![0-9,.，．])([0-9]+(?:[,，][0-9]{{3}})*)(?:个|枚)?{re.escape(CURRENCY)}", text)
+    return {re.sub("[,，]", "", amount) for amount in amounts}
 
+
+def free_price_transition(amounts):
+    """只有明确的商店定价才能从零元购切回普通购物。"""
+    paid = amounts.difference(FREE_AMOUNTS)
+    if not paid:
+        return None
+    return "paid" if paid.issubset(PAID_AMOUNTS) else "uncertain_price"
 
 
 @AgentServer.custom_action("ChonglouRecords")
