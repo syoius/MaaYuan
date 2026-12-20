@@ -16508,7 +16508,7 @@
           "name": "buff名称",
           "label": "Buff 名称",
           "pipeline_type": "string",
-          "default": "雷池 雩祀",
+          "default": "雷池 噬宙 初阳",
           "verify": "^[ 　]*(?:[\u3400-\u4DBF\u4E00-\u9FFF]+(?:[ 　]+[\u3400-\u4DBF\u4E00-\u9FFF]+)*)?[ 　]*$"
         }
       ],
