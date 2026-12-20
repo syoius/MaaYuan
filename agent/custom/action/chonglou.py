@@ -10,11 +10,62 @@ from maa.custom_action import CustomAction
 from maa.pipeline import JOCR
 from utils import logger
 
+# 后续适配以 MaaFramework 的 720×1280 原始截图为准，坐标原点在左上角。
+# ROI 写成 (左, 上, 宽, 高)。量出左上和右下两点后，用右减左、下减上得到宽和高。
+# 先调能覆盖整排的标题和词条 ROI，再校准列中心、相对偏移和按钮。弹窗用各自的截图量。
 TAGS = ("参伐临斩", "流光坠野", "习风祈雨", "候气成律")
-COLORS = {"金": (6, 22), "紫": (110, 131), "蓝": (89, 107)}
 TRANSLATE = str.maketrans("參叄臨斬墜習風氣購買確銅斧獲賣罄藍個價餘額錄", "参参临斩坠习风气购买确铜斧获卖罄蓝个价余额录")
-SHOP = "重楼事件-购物测试"
+DEFAULT_COLOR_ORDER = "金紫蓝"
+COLOR_COST_ORDER = "蓝紫金"
+COLORS = {"金": (6, 22), "紫": (110, 131), "蓝": (89, 107)}  # OpenCV HSV 色相区间
+COLOR_BAND_HALF_SIZE = (62, 13)  # 从卡名中心向左右各取 62px，向上下各取 13px
+COLOR_MIN_PIXELS = 360
+CURRENCY = "铜斧刃"
+FREE_AMOUNTS = ("0", "20")
+
+# 普通著录选择
+SELECT_LABEL_ROI = (20, 697, 680, 125)  # 框住所有卡片的词条，检查两卡和三卡都覆盖
+SELECT_TITLE_ROI = (20, 465, 680, 100)  # 框住整排卡名，避开页标题和卡片描述
+SELECT_TITLE_CENTER_Y = 510  # 卡名的典型中心 Y
+SELECT_LABEL_GROUP_GAP = 100  # 同一卡词条的最大横向间距，应小于相邻卡的间距
+SELECT_TITLE_MATCH_RADIUS = 90  # 卡名与词条能归为同卡的最大横向距离
+SELECT_CLICK_OFFSET_Y = -100  # 相对词条中心向上 100px，点到卡面
+
+# 商店两排识别
+SHOP_LIST_ROI = (22, 365, 675, 510)  # 一块区域覆盖滑到顶部或底部时要读的那一排
+SHOP_COLUMN_CENTERS = (139, 361, 583)  # 从左到右量每一列卡片的中心 X
+SHOP_COLUMN_RADIUS = 94  # 每列文字离中心 X 的最大距离
+SHOP_TITLE_BANDS = ((529, 595), (610, 684))  # 上、下排各自卡名中心允许的 Y 范围
+SHOP_TITLE_CENTERS_Y = (575, 633)  # 上、下排卡名的典型中心 Y
+SHOP_TITLE_RETRY_HALF_WIDTH = 69  # 漏读卡名时，以列中心为准左右各补扫 69px
+SHOP_TITLE_RETRY_LABEL_OFFSETS = (38, 88)  # 卡名范围上下边界各加相应偏移后找词条
+SHOP_TITLE_RETRY_STATUS_RADIUS = 85  # 卡名典型中心上下检查售罄、已拥有的距离
+SHOP_STATUS_OFFSETS = (-95, 112)  # 相对实际卡名 Y 的状态文字范围
+SHOP_LABEL_OFFSETS = (26, 112)  # 相对实际卡名 Y 的词条范围
+SHOP_PRICE_OFFSET_Y = 169  # 从卡名中心到价格栏中心的纵向距离，仅用于零元购
+SHOP_PRICE_TOLERANCE_Y = 27  # 零元购文字中心允许偏离价格栏中心的距离
+SHOP_FREE_ROI_OFFSET = (-30, 142, 95, 56)  # 以列中心 X 和卡名 Y 为基准的 (dx, dy, 宽, 高)
+SHOP_CLICK_OFFSET = (-90, -25)  # 以列中心 X 和卡名 Y 为基准，点卡片左侧购买外框
+# 元组为 (起点 X, 起点 Y, 终点 X, 终点 Y, 毫秒)，依次用于滑到顶部、滑到底部。
+SHOP_SWIPES = ((640, 540, 640, 870, 600), (640, 870, 640, 540, 600))
+
+# 购买弹窗
+DETAILS_ROI = (50, 205, 620, 730)  # 商品详情中可读到商品名和状态的区域
+PURCHASE_BUTTON_ROI = (303, 939, 114, 63)
+CONFIRM_MESSAGE_ROI = (70, 475, 580, 220)  # 二次确认框正文，覆盖商品名和货币字样
+CONFIRM_BUTTON_ROI = (412, 678, 222, 183)
+CANCEL_BUTTON_ROI = (65, 650, 290, 355)
+
+# Pipeline 节点
 CONFIG = "重楼Agent-著录配置"
+SELECT_ACTION = "重楼Agent-选著录"
+SHOP_ACTION = "重楼Agent-购著录"
+SELECT_PAGE = "重楼事件-选择著录"
+SHOP = "重楼事件-购物测试"
+SHORTAGE = "重楼事件-铜斧刃不足"
+PURCHASE = "重楼-确认购买金"
+CONFIRM_PURCHASE = "重楼-确认购买-2"
+POPUPS = ("重楼-获得购买奖励", "重楼事件-激活著录强化", "重楼事件-空白处关闭")
 
 
 @dataclass(frozen=True)
@@ -86,29 +137,30 @@ def choices(words, titles=(), names=(), image=None):
     for word in sorted(words, key=lambda w: w.x):
         if not tags([word]):
             continue
-        if not groups or word.x - groups[-1][0].x > 100:
+        if not groups or word.x - groups[-1][0].x > SELECT_LABEL_GROUP_GAP:
             groups.append([])
         groups[-1].append(word)
     cards = []
     unused_titles = list(titles)
     for group in groups:
         label = min(group, key=lambda word: word.y)
-        title = min((w for w in unused_titles if abs(w.x-label.x) < 90),
-                    key=lambda w: (w.text not in names, abs(w.y-510), abs(w.x-label.x)), default=None)
+        title = min((w for w in unused_titles if abs(w.x-label.x) < SELECT_TITLE_MATCH_RADIUS),
+                    key=lambda w: (w.text not in names, abs(w.y-SELECT_TITLE_CENTER_Y), abs(w.x-label.x)), default=None)
         if title:
             unused_titles.remove(title)
         color = color_at(image, title.x, title.y) if image is not None and title else ""
         cards.append(Card(tags(group), label.x, label.y, color, title=title.text if title else ""))
-    cards.extend(Card((), w.x, w.y+100, title=w.text)
+    cards.extend(Card((), w.x, w.y-SELECT_CLICK_OFFSET_Y, title=w.text)
                  for w in unused_titles if w.text in names)
     return cards
 
 
 def color_at(image, x, y):
     # 与原 Pipeline 使用相同的 HSV 范围，取著录标题色带，避开白字。
-    hsv = cv2.cvtColor(image[y-13:y+13, x-62:x+62], cv2.COLOR_BGR2HSV)
+    half_width, half_height = COLOR_BAND_HALF_SIZE
+    hsv = cv2.cvtColor(image[y-half_height:y+half_height, x-half_width:x+half_width], cv2.COLOR_BGR2HSV)
     hits = [name for name, (lo, hi) in COLORS.items()
-            if cv2.countNonZero(cv2.inRange(hsv, (lo, 48, 83), (hi, 235, 255))) >= 360]
+            if cv2.countNonZero(cv2.inRange(hsv, (lo, 48, 83), (hi, 235, 255))) >= COLOR_MIN_PIXELS]
     return hits[0] if len(hits) == 1 else ""
 
 
@@ -123,25 +175,30 @@ def shop_title(word, top, bottom):
 
 def shop_cards(image, words, page, names=(), read_title=None):
     cards = []
-    title_top, title_bottom = (610, 684) if page else (529, 595)
-    for x in (139, 361, 583):
-        col = [w for w in words if abs(w.x - x) < 94]
+    title_top, title_bottom = SHOP_TITLE_BANDS[page]
+    nominal_y = SHOP_TITLE_CENTERS_Y[page]
+    for x in SHOP_COLUMN_CENTERS:
+        col = [w for w in words if abs(w.x - x) < SHOP_COLUMN_RADIUS]
         titles = [w for w in col if shop_title(w, title_top, title_bottom)]
-        if not titles and read_title and tags(w for w in col if title_top+38 <= w.y <= title_bottom+88):
+        label_top, label_bottom = SHOP_TITLE_RETRY_LABEL_OFFSETS
+        if not titles and read_title and tags(w for w in col
+                                             if title_top+label_top <= w.y <= title_bottom+label_bottom):
             # 整片 OCR 漏掉卡名时，只补扫这张卡的标题色带。
-            nominal_y = 633 if page else 575
-            if not any(unavailable(w.text) and abs(w.y-nominal_y) <= 85 for w in col):
-                roi = (x-69, title_top, 138, title_bottom-title_top+1)
+            if not any(unavailable(w.text) and abs(w.y-nominal_y) <= SHOP_TITLE_RETRY_STATUS_RADIUS for w in col):
+                half_width = SHOP_TITLE_RETRY_HALF_WIDTH
+                roi = (x-half_width, title_top, 2*half_width, title_bottom-title_top+1)
                 titles = [w for w in read_title(roi) if shop_title(w, title_top, title_bottom)]
         if not titles:
             continue
-        title = min(titles, key=lambda w: (w.text not in names, abs(w.y-(633 if page else 575))))
+        title = min(titles, key=lambda w: (w.text not in names, abs(w.y-nominal_y)))
         y = title.y
-        if any(unavailable(w.text) for w in col if y-95 <= w.y <= y+112):
+        status_top, status_bottom = SHOP_STATUS_OFFSETS
+        if any(unavailable(w.text) for w in col if y+status_top <= w.y <= y+status_bottom):
             continue
-        labels = tags(w for w in col if y+26 <= w.y <= y+112)
+        label_top, label_bottom = SHOP_LABEL_OFFSETS
+        labels = tags(w for w in col if y+label_top <= w.y <= y+label_bottom)
         color = color_at(image, x, y)
-        free = any(w.text in ("0", "20") and abs(w.y-y-169) <= 27 for w in col)
+        free = any(w.text in FREE_AMOUNTS and abs(w.y-y-SHOP_PRICE_OFFSET_Y) <= SHOP_PRICE_TOLERANCE_Y for w in col)
         cards.append(Card(labels, x, y, color, page, free, title.text))
     return cards
 
@@ -155,7 +212,7 @@ class Session:
         self.names = None
         if config.get("custom_priority_enabled"):
             self.names = tuple(dict.fromkeys(convert(config.get("preferred_names", ""), "zh-cn").split()))
-        self.colors = config.get("colors", "金紫蓝")
+        self.colors = config.get("colors", DEFAULT_COLOR_ORDER)
         if sorted(self.colors) != sorted(COLORS):
             raise ValueError("购物顺序必须包含金、紫、蓝各一次")
 
@@ -199,16 +256,16 @@ class Session:
         candidates = []
         for _ in range(3):
             image = self.screen()
-            if not self.match("重楼事件-选择著录", image):
+            if not self.match(SELECT_PAGE, image):
                 time.sleep(0.4)
                 continue
-            labels = self.ocr(image, (20, 697, 680, 125))
-            titles = self.ocr(image, (20, 465, 680, 100))
+            labels = self.ocr(image, SELECT_LABEL_ROI)
+            titles = self.ocr(image, SELECT_TITLE_ROI)
             candidates = choices(labels, titles, self.names or (), image)
-            card = choose(candidates, self.order, "金紫蓝", self.names)
+            card = choose(candidates, self.order, DEFAULT_COLOR_ORDER, self.names)
             if card:
                 logger.info("重楼·著录候选  " + " / ".join(describe_card(c) for c in candidates))
-                self.click(card.x, card.y-100)
+                self.click(card.x, card.y+SELECT_CLICK_OFFSET_Y)
                 logger.info(f"重楼·选择著录  {describe_card(card)}")
                 # 确认和后续流程仍由著录-确认选择负责。
                 return True
@@ -228,23 +285,23 @@ class Session:
 
     def move(self, page):
         self.read_shop()
-        start, end = (870, 540) if page else (540, 870)
         time.sleep(0.5)
         self.check()
-        if not self.controller.post_swipe(640, start, 640, end, 600).wait().status.succeeded:
+        if not self.controller.post_swipe(*SHOP_SWIPES[page]).wait().status.succeeded:
             raise RuntimeError("商店滑动失败")
         time.sleep(0.8)
         return self.read_shop()
 
     def row(self, image, page):
-        words = self.ocr(image, (22, 365, 675, 510))
+        words = self.ocr(image, SHOP_LIST_ROI)
         cards = shop_cards(image, words, page, self.names or (), lambda roi: self.ocr(image, roi))
         for i, card in enumerate(cards):
             if card.free:
                 continue
             # 单独的 0 容易被整块 OCR 漏掉，只对免费标记做一次局部补读。
-            roi = (card.x-30, card.y+142, 95, 56)
-            if any(w.text in ("0", "20") for w in self.ocr(image, roi, 0.55)):
+            dx, dy, width, height = SHOP_FREE_ROI_OFFSET
+            roi = (card.x+dx, card.y+dy, width, height)
+            if any(w.text in FREE_AMOUNTS for w in self.ocr(image, roi, 0.55)):
                 cards[i] = replace(card, free=True)
         return cards
 
@@ -257,7 +314,7 @@ class Session:
 
     def dismiss(self, image):
         # CustomAction 内只执行命中的动作，然后回到原操作，不运行该节点的 next。
-        for name in ("重楼-获得购买奖励", "重楼事件-激活著录强化", "重楼事件-空白处关闭"):
+        for name in POPUPS:
             hit = self.match(name, image)
             if hit:
                 self.act(name, hit)
@@ -270,26 +327,27 @@ class Session:
 
     def purchase(self, card):
         # 左侧外框直接进入确认，避开词条说明和卡面详情。
-        self.click(card.x-90, card.y-25, post_delay=1.5)
+        dx, dy = SHOP_CLICK_OFFSET
+        self.click(card.x+dx, card.y+dy, post_delay=1.5)
         outcome = "skip"
         purchase_attempts = 0
         confirm_attempts = 0
         shortage_attempts = 0
         for _ in range(14):
             im = self.screen()
-            lack = self.match("重楼事件-铜斧刃不足", im)
+            lack = self.match(SHORTAGE, im)
             if lack:
                 if shortage_attempts >= 3:
                     return "exit", None
                 shortage_attempts += 1
                 outcome = "short"
-                self.act("重楼事件-铜斧刃不足", lack)
-            elif self.match("重楼-确认购买-2", im):
+                self.act(SHORTAGE, lack)
+            elif self.match(CONFIRM_PURCHASE, im):
                 if outcome != "short":
-                    words = self.ocr(im, (70, 475, 580, 220))
+                    words = self.ocr(im, CONFIRM_MESSAGE_ROI)
                     message = "".join(w.text for w in sorted(words, key=lambda w: (w.y//25, w.x)))
                     if valid_confirmation(message, card):
-                        button = self.button(im, (412, 678, 222, 183), "确定")
+                        button = self.button(im, CONFIRM_BUTTON_ROI, "确定")
                         if not button:
                             time.sleep(0.35)
                             continue
@@ -303,13 +361,13 @@ class Session:
                         self.cancel(im)
                 else:
                     time.sleep(0.35)
-            elif self.match("重楼-确认购买金", im):
+            elif self.match(PURCHASE, im):
                 # 如果进入了卡面详情，先处理购买按钮，避免误点下方的空白处关闭。
                 if not confirm_attempts and outcome != "short":
-                    info = self.ocr(im, (50, 205, 620, 730))
+                    info = self.ocr(im, DETAILS_ROI)
                     if (any(w.text == card.title for w in info)
                             and not any(unavailable(w.text) for w in info)):
-                        button = self.button(im, (303, 939, 114, 63), "购买")
+                        button = self.button(im, PURCHASE_BUTTON_ROI, "购买")
                         if not button:
                             time.sleep(0.35)
                             continue
@@ -331,7 +389,7 @@ class Session:
         return "exit", None
 
     def cancel(self, image):
-        for w in self.ocr(image, (65, 650, 290, 355)):
+        for w in self.ocr(image, CANCEL_BUTTON_ROI):
             if w.text == "取消":
                 self.click(w.x, w.y)
                 return
@@ -385,7 +443,7 @@ class Session:
                 logger.info(f"重楼·商店铜斧刃不足，跳过  {describe_card(card)}")
                 # 铜斧刃不足时，跳过同色和更贵的颜色。颜色未知时只跳过当前商品。
                 if card.color:
-                    blocked.update("蓝紫金"["蓝紫金".index(card.color):])
+                    blocked.update(COLOR_COST_ORDER[COLOR_COST_ORDER.index(card.color):])
             else:
                 skipped.append(card)
             visible = self.row(shop_image, page)
@@ -400,9 +458,10 @@ class Session:
 
 def valid_confirmation(text, card):
     text = text.translate(TRANSLATE)
-    if not (card.title and card.title in text and "购买" in text and "铜斧刃" in text):
+    if not (card.title and card.title in text and "购买" in text and CURRENCY in text):
         return False
-    return not card.free or bool(re.search(r"(?<![0-9])(?:0|20)个?铜斧刃", text))
+    amounts = "|".join(map(re.escape, FREE_AMOUNTS))
+    return not card.free or bool(re.search(rf"(?<![0-9])(?:{amounts})个?{re.escape(CURRENCY)}", text))
 
 
 
@@ -411,9 +470,9 @@ class ChonglouRecords(CustomAction):
     def run(self, context, argv):
         try:
             session = Session(context)
-            if argv.node_name == "重楼Agent-选著录":
+            if argv.node_name == SELECT_ACTION:
                 ok = session.select()
-            elif argv.node_name == "重楼Agent-购著录":
+            elif argv.node_name == SHOP_ACTION:
                 ok = session.shop()
             else:
                 ok = False
