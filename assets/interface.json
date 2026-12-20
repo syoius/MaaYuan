@@ -368,10 +368,9 @@
         "重楼-刷哪层",
         "重楼-指定驭时器",
         "重楼-路径优先级",
-        "重楼-是否检查著录",
+        "重楼-著录与购物模式",
         "重楼-升级卷宗",
         "重楼-进行占验/迷雾战斗",
-        "重楼-酎金市自动购物",
         "重楼-收集胜形佩",
         "重楼-自定义延时",
         "重楼-选择超时后行为",
@@ -16436,6 +16435,370 @@
         }
       ]
     },
+    "重楼-著录与购物模式": {
+      "type": "select",
+      "default_case": "无 Agent 版",
+      "cases": [
+        {
+          "name": "无 Agent 版",
+          "pipeline_override": {},
+          "option": ["重楼-是否检查著录", "重楼-酎金市自动购物"]
+        },
+        {
+          "name": "Agent 版",
+          "pipeline_override": {},
+          "option": [
+            "重楼Agent-是否检查著录",
+            "重楼Agent-酎金市自动购物",
+            "重楼Agent-是否自定义优先著录"
+          ]
+        }
+      ],
+      "description": "切换著录和酎金市的处理方式。无 Agent 版沿用原有流程。（给有些Agent启动失败的殿下使用！）Agent 版支持自定义著录名称、指定著录优先级。"
+    },
+    "重楼Agent-是否检查著录": {
+      "type": "switch",
+      "label": "是否检查著录",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "重楼事件-选择著录": {
+              "next": ["著录-确认选择", "重楼网络错误-返回登录"]
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "重楼事件-选择著录": {
+              "next": ["重楼Agent-选著录", "重楼网络错误-返回登录"]
+            }
+          },
+          "option": ["著录优先级1", "著录优先级2", "著录优先级3", "著录优先级4"]
+        }
+      ],
+      "description": "开启后，普通选著录和自动购物共用下方四个优先级。关闭后直接确认当前著录。若单独开启自动购物，使用默认词条顺序：参伐临斩、流光坠野、习风祈雨、候气成律。"
+    },
+    "重楼Agent-是否自定义优先著录": {
+      "type": "switch",
+      "label": "是否自定义优先著录",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {}
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": { "custom_priority_enabled": true }
+            }
+          },
+          "option": ["重楼Agent-优先著录名称"]
+        }
+      ],
+      "description": "开启后，可自定义优先著录，使用空格隔开著录名称"
+    },
+    "重楼Agent-优先著录名称": {
+      "type": "input",
+      "description": "输入 Buff 名称，例如「雷池 雩祀」。多个名称用空格隔开，按从左到右的顺序匹配。支持简体和繁体。",
+      "inputs": [
+        {
+          "name": "buff名称",
+          "label": "Buff 名称",
+          "pipeline_type": "string",
+          "default": "雷池 雩祀",
+          "verify": "^[ 　]*(?:[\u3400-\u4DBF\u4E00-\u9FFF]+(?:[ 　]+[\u3400-\u4DBF\u4E00-\u9FFF]+)*)?[ 　]*$"
+        }
+      ],
+      "pipeline_override": {
+        "重楼Agent-著录配置": {
+          "attach": { "preferred_names": "{buff名称}" }
+        }
+      }
+    },
+    "著录优先级1": {
+      "type": "select",
+      "default_case": "参伐临斩",
+      "cases": [
+        {
+          "name": "参伐临斩",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot1": "参伐临斩"
+              }
+            }
+          }
+        },
+        {
+          "name": "流光坠野",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot1": "流光坠野"
+              }
+            }
+          }
+        },
+        {
+          "name": "习风祈雨",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot1": "习风祈雨"
+              }
+            }
+          }
+        },
+        {
+          "name": "候气成律",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot1": "候气成律"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "著录优先级2": {
+      "type": "select",
+      "default_case": "流光坠野",
+      "cases": [
+        {
+          "name": "参伐临斩",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot2": "参伐临斩"
+              }
+            }
+          }
+        },
+        {
+          "name": "流光坠野",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot2": "流光坠野"
+              }
+            }
+          }
+        },
+        {
+          "name": "习风祈雨",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot2": "习风祈雨"
+              }
+            }
+          }
+        },
+        {
+          "name": "候气成律",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot2": "候气成律"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "著录优先级3": {
+      "type": "select",
+      "default_case": "习风祈雨",
+      "cases": [
+        {
+          "name": "参伐临斩",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot3": "参伐临斩"
+              }
+            }
+          }
+        },
+        {
+          "name": "流光坠野",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot3": "流光坠野"
+              }
+            }
+          }
+        },
+        {
+          "name": "习风祈雨",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot3": "习风祈雨"
+              }
+            }
+          }
+        },
+        {
+          "name": "候气成律",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot3": "候气成律"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "著录优先级4": {
+      "type": "select",
+      "default_case": "候气成律",
+      "cases": [
+        {
+          "name": "参伐临斩",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot4": "参伐临斩"
+              }
+            }
+          }
+        },
+        {
+          "name": "流光坠野",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot4": "流光坠野"
+              }
+            }
+          }
+        },
+        {
+          "name": "习风祈雨",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot4": "习风祈雨"
+              }
+            }
+          }
+        },
+        {
+          "name": "候气成律",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "slot4": "候气成律"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "重楼Agent-酎金市自动购物": {
+      "type": "switch",
+      "label": "酎金市自动购物",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {
+            "重楼事件-购物测试": {
+              "enabled": false
+            },
+            "重楼事件-酎金市退出": {
+              "enabled": true
+            }
+          }
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "重楼事件-购物测试": {
+              "enabled": true,
+              "next": ["重楼Agent-购著录"]
+            },
+            "重楼事件-酎金市退出": {
+              "enabled": false
+            }
+          },
+          "option": ["重楼Agent-购物顺序"]
+        }
+      ],
+      "description": "默认关闭。开启后使用本局铜斧刃，先扫描两排，再按自定义著录、包含优先级 1 的双词条、词条优先级和颜色顺序购买。"
+    },
+    "重楼Agent-购物顺序": {
+      "type": "select",
+      "default_case": "金→紫→蓝",
+      "cases": [
+        {
+          "name": "金→紫→蓝",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "colors": "金紫蓝"
+              }
+            }
+          }
+        },
+        {
+          "name": "金→蓝→紫",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "colors": "金蓝紫"
+              }
+            }
+          }
+        },
+        {
+          "name": "紫→金→蓝",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "colors": "紫金蓝"
+              }
+            }
+          }
+        },
+        {
+          "name": "紫→蓝→金",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "colors": "紫蓝金"
+              }
+            }
+          }
+        },
+        {
+          "name": "蓝→金→紫",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "colors": "蓝金紫"
+              }
+            }
+          }
+        },
+        {
+          "name": "蓝→紫→金",
+          "pipeline_override": {
+            "重楼Agent-著录配置": {
+              "attach": {
+                "colors": "蓝紫金"
+              }
+            }
+          }
+        }
+      ]
+    },
     "重楼-是否检查著录": {
       "description": "关闭时直接确认当前著录。开启后可设置著录选择优先级。",
       "type": "switch",
@@ -16906,7 +17269,7 @@
               },
               "pre_delay": 500,
               "next": ["重楼事件-下一步"],
-              "focus": "重楼事件-奇遇/迷雾战斗，已退出"
+              "focus": "重楼事件-占验/迷雾战斗，已退出"
             }
           }
         },

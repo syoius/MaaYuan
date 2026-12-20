@@ -1,0 +1,79 @@
+{
+  "重楼Agent-著录配置": {
+    "attach": {
+      "slot1": "参伐临斩",
+      "slot2": "流光坠野",
+      "slot3": "习风祈雨",
+      "slot4": "候气成律",
+      "colors": "金紫蓝"
+    }
+  },
+  "重楼Agent-选著录": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ChonglouRecords"
+      }
+    },
+    "next": [
+      "著录-确认选择",
+      "重楼网络错误-返回登录"
+    ],
+    "on_error": [
+      "重楼事件-选择超时"
+    ],
+    "timeout": 12000
+  },
+  "重楼Agent-购著录": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "ChonglouRecords"
+      }
+    },
+    "next": [
+      "[JumpBack]重楼事件-铜斧刃不足",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-空白处关闭",
+      "重楼购物-退出酎金市",
+      "重楼事件-下一步",
+      "重楼网络错误-返回登录"
+    ],
+    "on_error": [
+      "重楼Agent-购物回退"
+    ],
+    "timeout": 12000
+  },
+  "重楼Agent-购物回退": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "next": [
+      "[JumpBack]重楼事件-铜斧刃不足",
+      "[JumpBack]重楼-获得购买奖励",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-空白处关闭",
+      "重楼购物-退出酎金市",
+      "重楼事件-下一步",
+      "重楼网络错误-返回登录"
+    ],
+    "timeout": 8000,
+    "on_error": [
+      "重楼事件-选择超时"
+    ]
+  }
+}
