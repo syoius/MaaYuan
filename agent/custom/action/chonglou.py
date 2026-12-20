@@ -58,9 +58,8 @@ def ranked(cards, order, colors="", names=None):
     def key(card):
         rank = min((order.index(t) for t in card.tags if t in order), default=len(order))
         color = colors.index(card.color) if card.color and card.color in colors else len(colors)
-        preferred_dual = len(card.tags) >= 2 and bool(order and order[0] in card.tags)
         name_rank = names.index(card.title) if card.title in names else len(names)
-        return (name_rank, not preferred_dual, rank, color)
+        return (name_rank, rank, len(card.tags) < 2, color)
 
     valid = [c for c in cards if (c.title in names
              or len(c.tags) >= 2 or any(t in order for t in c.tags))]

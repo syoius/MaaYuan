@@ -55,6 +55,8 @@ class ChonglouTests(unittest.TestCase):
                  Card((B,D), 5, 6, "紫")]
         self.assertIs(cl.choose(cards, cl.TAGS, "紫蓝金"), cards[0])
         self.assertIs(cl.choose(cards, (C, A), "紫蓝金"), cards[1])
+        single = Card((B,), 8, 2, "金")
+        self.assertIs(cl.choose([single, cards[2]], cl.TAGS, "金紫蓝"), cards[2])
 
     def test_custom_names_then_dual_color_and_tags(self):
         context = SimpleNamespace(tasker=SimpleNamespace(controller=None),
