@@ -2,13 +2,14 @@
 import re
 import time
 from dataclasses import dataclass, replace
+from html import escape
 
 import cv2
 from zhconv import convert
 from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
 from maa.pipeline import JOCR
-from utils import logger
+from utils import get_logger_backend, logger
 
 # 后续适配以 MaaFramework 的 720×1280 原始截图为准，坐标原点在左上角。
 # ROI 写成 (左, 上, 宽, 高)。量出左上和右下两点后，用右减左、下减上得到宽和高。
@@ -20,6 +21,7 @@ COLOR_COST_ORDER = "蓝紫金"
 COLORS = {"金": (6, 22), "紫": (110, 131), "蓝": (89, 107)}  # OpenCV HSV 色相区间
 COLOR_BAND_HALF_SIZE = (62, 13)  # 从卡名中心向左右各取 62px，向上下各取 13px
 COLOR_MIN_PIXELS = 360
+LOG_TEXT_COLORS = {"金": "#BA7E1D", "紫": "#9255BF", "蓝": "#3B79C7"}
 CURRENCY = "铜斧刃"
 FREE_AMOUNTS = ("0", "20")
 PAID_AMOUNTS = {"1500", "600", "300"}
@@ -93,10 +95,20 @@ class Word:
     y: int
 
 
-def describe_card(card):
-    color = card.color or "颜色未识别"
-    labels = "+".join(card.tags) or "词条未识别"
-    return f"「{card.title or '名称未识别'}」-{color}-{labels}"
+def describe_card(card, *, rich=False, names=(), order=()):
+    title = f"「{card.title or '名称未识别'}」"
+    labels = card.tags or ("词条未识别",)
+    if not rich:
+        return title + "-" + "+".join(labels)
+    best_tag = None if card.title in names else next((tag for tag in order if tag in card.tags), None)
+    title = escape(title)
+    if card.title in names:
+        title = f"<strong>{title}</strong>"
+    labels_html = "+".join(f"<strong>{escape(tag)}</strong>" if tag == best_tag else escape(tag)
+                           for tag in labels)
+    content = f"{title}-{labels_html}"
+    color = LOG_TEXT_COLORS.get(card.color)
+    return f'<span style="color: {color};">{content}</span>' if color else content
 
 
 def priority(settings):
@@ -259,6 +271,32 @@ class Session:
             raise RuntimeError("点击失败")
         time.sleep(post_delay)
 
+    def log_cards(self, prefix, cards, *, highlight=False):
+        plain = prefix + "  " + (" / ".join(describe_card(card) for card in cards) or "未识别到商品")
+        names = (self.names or ()) if highlight else ()
+        order = self.order if highlight else ()
+        if cards and getattr(self, "ctx", None) is not None:
+            rich = escape(prefix) + "  " + " / ".join(
+                describe_card(card, rich=True, names=names, order=order) for card in cards
+            )
+            # MFAA 的 Agent 标准输出是纯文本，富文本走节点的 focus 通知。
+            node = "重楼Agent-显示著录日志"
+            try:
+                result = self.ctx.run_task(node, {node: {
+                    "recognition": {"type": "DirectHit"},
+                    "action": {"type": "DoNothing"},
+                    "pre_delay": 0,
+                    "post_delay": 0,
+                    "focus": {"Node.Action.Succeeded": rich},
+                }})
+                if result is not None:
+                    if get_logger_backend() == "loguru":
+                        logger.bind(console=False).info(plain)
+                    return
+            except Exception:
+                pass
+        logger.info(plain)
+
     def select(self):
         # Agent 省去了原来的检查节点，给卡片入场动画留出时间。
         time.sleep(0.5)
@@ -273,13 +311,12 @@ class Session:
             candidates = choices(labels, titles, self.names or (), image)
             card = choose(candidates, self.order, DEFAULT_COLOR_ORDER, self.names)
             if card:
-                logger.info("重楼·著录候选  " + " / ".join(describe_card(c) for c in candidates))
+                self.log_cards("重楼·著录候选", candidates)
                 self.click(card.x, card.y+SELECT_CLICK_OFFSET_Y)
-                logger.info(f"重楼·选择著录  {describe_card(card)}")
+                self.log_cards("选择", [card], highlight=True)
                 # 确认和后续流程仍由著录-确认选择负责。
                 return True
             time.sleep(0.4)
-        logger.info("重楼·选择著录  未匹配到词条，尝试确认当前著录")
         return True
 
     def read_shop(self):
@@ -330,7 +367,6 @@ class Session:
         self.check()
         result = self.ctx.run_action(name, hit.box)
         if not result or not result.success:
-            logger.warning(f"重楼·弹窗动作未完成，重新识别「{name}」")
             time.sleep(0.4)
 
     def dismiss(self, image):
@@ -381,7 +417,7 @@ class Session:
                 if free_sweep:
                     transition = free_price_transition(confirmation_amounts(message))
                     if transition:
-                        logger.info("重楼·零元购确认框出现非免费金额，取消购买")
+                        logger.info("零元购出现非免费金额，取消购买")
                         outcome = transition
                         self.cancel(im)
                         continue
@@ -448,7 +484,7 @@ class Session:
         time.sleep(0.35)
 
     def free_shop(self, image):
-        logger.info("重楼·零元购开始扫货")
+        logger.info("零元购模式启动，开始扫货")
         tried = []
         for _ in range(len(SHOP_COLUMN_CENTERS) * len(SHOP_TITLE_BANDS)):
             words = self.ocr(image, SHOP_LIST_ROI)
@@ -457,7 +493,7 @@ class Session:
             status_top, status_bottom = SHOP_STATUS_OFFSETS
             if any("售罄" in w.text and abs(w.x-left) < SHOP_COLUMN_RADIUS
                    and top+status_top <= w.y <= bottom+status_bottom for w in words):
-                logger.info("重楼·零元购首格售罄，结束扫货")
+                logger.info("重楼-商店已买空")
                 return "done", None
             cards = shop_cards(image, words, 0, read_title=lambda roi: self.ocr(image, roi))
             card = next((c for c in cards if c.x == left), None)
@@ -471,12 +507,12 @@ class Session:
             if result == "exit":
                 return "exit", None
             if result == "short":
-                logger.info("重楼·零元购遇到铜斧刃不足，结束购物")
+                logger.info("铜斧刃不足，结束购物")
                 return "done", None
             if result in ("paid", "uncertain_price"):
                 return result, image
             if result == "bought":
-                logger.info(f"重楼·商店已购买  {describe_card(card)}")
+                self.log_cards("已购买", [card])
         return "done", None
 
     def shop(self):
@@ -488,17 +524,17 @@ class Session:
             if outcome == "exit":
                 return False
             if outcome == "uncertain_price":
-                logger.info("重楼·零元购读到未确认的金额，结束购物")
+                logger.info("零元购读到未确认金额，结束购物")
                 return True
             if outcome != "paid":
                 return True
-            logger.info("重楼·零元购读到付费金额，切换到正常购物")
+            logger.info("零元购读到付费金额，切换到正常购物")
             top = self.row(shop_image, 0)
 
         page = 1
         visible = self.row(self.move(page), page)
         cards = top + visible
-        logger.info("重楼·商店候选  " + (" / ".join(describe_card(c) for c in cards) or "未识别到商品"))
+        self.log_cards("重楼·商店候选", cards)
         blocked = set()
         plan = ranked(cards, self.order, self.colors, self.names)
         seen = cards.copy()
@@ -520,9 +556,9 @@ class Session:
             if result == "exit":
                 return False
             if result == "bought":
-                logger.info(f"重楼·商店已购买  {describe_card(card)}")
+                self.log_cards("已购买", [card], highlight=True)
             elif result == "short":
-                logger.info(f"重楼·商店铜斧刃不足，跳过  {describe_card(card)}")
+                self.log_cards("铜斧刃不足，跳过", [card])
                 # 铜斧刃不足时，跳过同色和更贵的颜色。颜色未知时只跳过当前商品。
                 if card.color:
                     blocked.update(COLOR_COST_ORDER[COLOR_COST_ORDER.index(card.color):])
@@ -531,7 +567,7 @@ class Session:
             if newly_visible:
                 seen.extend(newly_visible)
                 plan = ranked(plan + newly_visible, self.order, self.colors, self.names)
-                logger.info("重楼·商店补识别  " + " / ".join(describe_card(c) for c in newly_visible))
+                self.log_cards("识别到", newly_visible)
         return True
 
 
@@ -560,11 +596,13 @@ class ChonglouRecords(CustomAction):
                 ok = session.shop()
             else:
                 ok = False
-            if not ok:
-                logger.warning(f"重楼 Agent 未能确认当前页面，交回原流程「{argv.node_name}」")
-            return CustomAction.RunResult(success=ok)
         except InterruptedError:
             return CustomAction.RunResult(success=False)
         except Exception:
-            logger.exception("重楼 Agent 已停止当前操作")
-            return CustomAction.RunResult(success=False)
+            ok = False
+        if not ok:
+            if argv.node_name == SHOP_ACTION:
+                logger.info("尝试退出酎金市")
+            elif argv.node_name == SELECT_ACTION:
+                logger.info("未能完成选择，进入超时处理")
+        return CustomAction.RunResult(success=ok)
