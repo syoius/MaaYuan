@@ -22,8 +22,7 @@ from custom.action.experience_book_stock_reporting import (  # noqa: E402
     has_confirmed_consumption,
     recognize_experience_book_counts,
 )
-from custom.action.inventory_reporting import read_upload_settings, report_device_scope  # noqa: E402
-from custom.action.maintenance_stock import local_stock  # noqa: E402
+from custom.action.inventory_reporting import _recent_reports, get_current_inventory  # noqa: E402
 
 
 class _Job:
@@ -162,11 +161,11 @@ class ExperienceBookStockReportingTests(unittest.TestCase):
             _save_and_upload_stock_snapshot(
                 context, {"inventory_report_path": str(root / "DailyRewards.txt")}, counts
             )
-            for token, expected in (("current-code", counts), ("other-code", {})):
+            for token, expected in (("current-code", counts), ("current-code", counts), ("other-code", {})):
                 with self.subTest(token=token):
                     other = _context(context.tasker.controller, token=token)
-                    scope = report_device_scope(other, read_upload_settings(other))
-                    self.assertEqual(local_stock(root, read_upload_settings(other), names, scope).counts, expected)
+                    self.assertEqual(get_current_inventory(other, root, names)["counts"], expected)
+                    _recent_reports.cache_clear()
 
     @patch("custom.action.experience_book_stock_reporting.time.sleep")
     @patch("custom.action.experience_book_stock_reporting._save_and_upload_stock_snapshot")

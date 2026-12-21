@@ -44,7 +44,6 @@ from custom.action.inventory_reporting import (
     DAILY_TOKEN_REQUIRED_HINT,
     LOCAL_ONLY_MODE,
     TOKEN_REQUIRED_HINT,
-    append_inventory_report,
     bound_account_report_filename,
     build_exchange_document,
     get_bound_account,
@@ -52,8 +51,8 @@ from custom.action.inventory_reporting import (
     is_dispatch_reward,
     parse_record_options,
     read_upload_settings,
-    report_scope,
     resolve_inventory_report_destination,
+    save_inventory_report,
     update_upload_status,
     upload_inventory_document,
     validate_stamina_cost,
@@ -2550,17 +2549,7 @@ class PagedItemRecognition(CustomAction):
             )
             if snapshot_list is not None and _should_stop(context):
                 raise RuntimeError("背包扫描已停止，本分区不提交")
-            append_inventory_report(
-                inventory_report_path,
-                document,
-                initial_status,
-                device_scope=report_scope(context, upload_settings, bound_account),
-            )
-            if bag_tab == "tab3-1" and (output := params.get("snapshot_node")):
-                counts = {e["id"]: e["count"] for e in document["records"][0]["entries"]}
-                snapshot = {"snapshot": counts, "snapshot_at": scan_started_at}
-                if not context.override_pipeline({output: {"attach": snapshot}}):
-                    raise RuntimeError("传递本次养成背包读数失败")
+            save_inventory_report(context, upload_settings, inventory_report_path, document, initial_status)
             record_ids = [record["record_id"] for record in document["records"]]
 
             if upload_settings.mode == LOCAL_ONLY_MODE:

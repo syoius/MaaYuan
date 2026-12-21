@@ -1,253 +1,226 @@
-"""Select one batch at a time; the existing Pipeline runs the bag and training tasks."""
+"""Use inventory records to choose the next training batch. Pipeline handles the UI."""
 
-from __future__ import annotations
+import json
+from functools import lru_cache
+from math import ceil
 
-import time
-import uuid
-from copy import deepcopy
-from dataclasses import replace
-from datetime import datetime, timezone
-from urllib.error import HTTPError
-
-from custom.action import maintenance_stock as inventory
+from custom.action import inventory_reporting as inventory
+from custom.action.experience_book_stock_reporting import EXPERIENCE_BOOK_SNAPSHOT
+from custom.action.fixed_reward_reporting import DEFAULT_CONFIG_NODE as CONFIG
 from custom.action.fixed_reward_reporting import _item_names, parse_fixed_reward_plan
-from custom.action.inventory_reporting import (
-    AUTH_NODE_NAME,
-    AUTO_UPLOAD_MODE,
-    LOCAL_ONLY_MODE,
-    TOKEN_REQUIRED_HINT,
-    get_bound_account,
-    read_upload_settings,
-    report_device_scope,
-)
-from custom.action.maintenance_training import BOOK_XP, CONFIG, book_experience, load_goals
-from custom.action.paged_item_recognition import _parse_params
 from custom.reco.agent_item import REPO_ROOT
 from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
 from utils import logger
 
-ENTRY = "库存保持启动"
-SCAN = "背包识别-已在养成页-道具"
-PREPARE = "库存保持-准备提交"
-START = "点击开始历练扫荡"
-CHECK = "历练扫荡-读取实际次数"
-COUNTER = "历练扫荡-实际次数"
-RED = "历练扫荡-检测行动力是否充足"
-BEGIN = "库存保持-本批开始"
-END = "库存保持-结束"
+ENTRY, BEGIN, END = "库存保持启动", "库存保持-本批开始", "库存保持-结束"
+PREPARE, START = "库存保持-准备提交", "点击开始历练扫荡"
+COUNTER, RED = "历练扫荡-实际次数", "历练扫荡-检测行动力是否充足"
+GROUPS = {"wind_fire": "风火历练", "earth_water": "地水历练", "yin_yang": "阴阳历练", "experience": "经验历练"}
+SET_COST = (180, 570, 1440, 2550, 3420, 2100)
+BOOK_XP = dict(zip(EXPERIENCE_BOOK_SNAPSHOT.ids, (100, 1000, 10000), strict=True))
 GROUP_LIMIT = 6
 
 
-def log(message):
-    logger.info(f"【库存保持】{message}")
+@lru_cache(maxsize=1)
+def training_options(root):
+    path = root / "interface.json"
+    if not path.exists():
+        path = root / "assets/interface.json"
+    options = json.loads(path.read_text("utf-8-sig"))["option"]
+    return {
+        k: {c["name"]: c["pipeline_override"] for c in options[k]["cases"]}
+        for k in ("修为历练类别", "修为历练级别", "经验历练级别")
+    }
 
 
-def read_stock(context, root, config, names):
-    read_at = time.time()
-    mode = config["stock_source"]
-    if mode not in ("local_report", "yuanhub") or type(config["scan_if_missing"]) is not bool:
-        raise ValueError("库存来源或背包识别配置无效")
-    settings = read_upload_settings(context, resolve_connection=False)
-    device = report_device_scope(context)
-    if not device:
-        raise ValueError("无法确认当前设备，不能核对库存")
-    cloud = mode == "yuanhub"
-    account, stock = None, inventory.Stock()
-    try:
-        if not cloud:
-            stock = inventory.local_stock(root, settings, names, report_device_scope(context, settings))
-        elif not settings.token:
-            log(TOKEN_REQUIRED_HINT)
+def targets(config, options):
+    goals = {}
+    for key, label in GROUPS.items():
+        xp = key == "experience"
+        n = config.get("experience_target" if xp else f"{key}_sets", 0)
+        if config.get(f"{key}_enabled") is not True or not n:
+            continue
+        if type(n) is not int or n not in ((2386300, 4772600, 7158900) if xp else (1, 2, 3)):
+            raise ValueError(f"{label}预设数量无效")
+        if xp:
+            goals[label] = {"经验": n}
         else:
-            account = get_bound_account(replace(settings, mode=AUTO_UPLOAD_MODE)).id
-            stock = inventory.cloud_stock(account, settings, names)
-    except HTTPError as exc:
-        log("连接码缺少查看当前库存权限" if exc.code == 403 else f"读取库存失败，HTTP {exc.code}")
-    except (ValueError, TypeError, KeyError) as exc:
-        if cloud:  # A mismatched account or malformed response must not authorize a fallback upload.
-            raise
-        log(f"读取本地库存失败：{exc}")
-    except (OSError, RuntimeError) as exc:
-        log(f"读取库存失败：{exc}")
-    state = {
-        "keys": inventory.stock_keys(settings, device, account, stock.user_id),
-        "read_at": read_at,
-        "account": account,
-        "counts": stock.counts,
-        "runs": {},
-        "skip": [],
-        "locked": {},
-        "button": context.get_node_data(START)["recognition"],
-        "levels": {k: context.get_node_data(f"找到{k}历练具体层数")["recognition"] for k in ("修为", "经验")},
-    }
-    before = set(stock.counts)
-    inventory.reconcile(root, state, stock, cloud)
-    log("库存来源：" + ("YuanHub 云库存" if cloud else "本地库存报告"))
-    if lost := before - stock.counts.keys():
-        log("、".join(names[key] for key in sorted(lost)) + "需要新盘点核对")
-    return state
+            ids = options["修为历练类别"][label][CONFIG]["attach"]["reward_item_ids"]
+            goals[label] = {k: n * v for k, v in zip(ids, SET_COST, strict=True)}
+    return goals
 
 
-def plan_override(goal, stage, wanted, state):
-    patch = deepcopy(stage.override)
-    # A previous stage can be a template. Restore the original locale's OCR ROI and replacements.
-    node = f"找到{goal.kind}历练具体层数"
+def experience(items):
+    return sum(value * items.get(k, 0) for k, value in BOOK_XP.items())
+
+
+def gaps(goal, counts):
+    if "经验" in goal:
+        missing = goal["经验"] - experience(counts)
+        if missing <= 0:
+            return {}
+        return {"经验": missing} if BOOK_XP.keys() <= counts.keys() else None
+    if goal.keys() <= counts.keys():
+        return {k: n - counts[k] for k, n in goal.items() if n > counts[k]}
+    return None
+
+
+def plan_batches(missing, rates):
+    # Each stage also supplies the adjacent tier. Deduct both before planning the next tier.
+    remaining, batches = missing.copy(), {}
+    for key in missing:
+        best = max(rates, key=lambda s: rates[s].get(key, 0), default=None)
+        if remaining[key] <= 0 or not best or key not in rates[best]:
+            continue
+        n = ceil(remaining[key] / rates[best][key])
+        batches[best] = batches.get(best, 0) + n
+        for item in remaining:
+            remaining[item] -= rates[best].get(item, 0) * n
+    # A single stage saves a second trip if the number of sweeps is the same.
+    for stage, rate in rates.items():
+        if missing.keys() <= rate.keys():
+            n = max(ceil(v / rate[k]) for k, v in missing.items())
+            if n <= sum(batches.values()):
+                batches = {stage: n}
+    return list(batches.items())
+
+
+def report_to_entry(mode):
+    return {"attach": {"mode": mode, "result_node": ENTRY}}
+
+
+def plan_override(kind, wanted, state, patch):
+    node = f"找到{kind}历练具体层数"
     reco = patch[node]["recognition"]
-    original = state["levels"][goal.kind]
-    if reco.get("type", "OCR") == "OCR":
-        patch[node]["recognition"] = {"type": "OCR", "param": original["param"] | reco["param"]}
-    else:
-        reco["param"]["roi"] = original["param"]["roi"]
+    original = state["levels"][kind]
+    # Switching from a template back to OCR must restore the locale's ROI and replacements.
+    mode = reco.get("type", "OCR")
+    defaults = original if mode == "OCR" else {"roi": original["roi"]}
+    patch[node] = {"recognition": {"type": mode, "param": defaults | reco["param"]}}
     patch[CONFIG]["attach"]["sweep_count"] = 0
-    patch[AUTH_NODE_NAME] = {"attach": {"mode": AUTO_UPLOAD_MODE if state["account"] else LOCAL_ONLY_MODE}}
-    patch["库存保持-超过计划"] = {
-        "recognition": {"param": {"expected": f"^(?:[{wanted + 1}-9]|[1-9][0-9]+)$"}}
-    }
-    patch[CHECK] = {
-        "next": [
-            "库存保持-超过计划",
-            "库存保持-一次也不足",
-            RED,
-            *(f"{COUNTER}{n}" for n in range(wanted, 0, -1)),
-        ]
-    }
-    patch[BEGIN] = {"next": [f"刷{goal.kind}历练启动"]}
+    numbers = [f"{COUNTER}{n}" for n in range(wanted, 0, -1)]
+    expected = f"^(?:[{wanted + 1}-9]|[1-9][0-9]+)$"
+    patch["库存保持-超过计划"] = {"recognition": {"param": {"expected": expected}}}
+    patch["历练扫荡-读取实际次数"] = {"next": ["库存保持-超过计划", "库存保持-一次也不足", RED, *numbers]}
+    patch[BEGIN] = {"next": [f"刷{kind}历练启动"]}
     return patch
 
 
-def decide(context, root, config, state):
-    goals = load_goals(root, config)
-    if not goals:
-        log("未勾选目标，本轮扫荡 0 次")
-        return {"next": [END]}, {}
-    catalog = _item_names(root / "agent/items.json")
-    names = {k: catalog[k] for goal in goals for k in (goal.targets or BOOK_XP)}
-    if not state:
-        if not any(node["name"] == PREPARE for node in context.get_node_data(COUNTER + "1")["next"]):
+def decide(context, config, state):
+    options = training_options(REPO_ROOT)
+    goals = targets(config, options)
+    catalog = _item_names()
+    names = {k: catalog[k] for goal in goals.values() for k in (BOOK_XP if "经验" in goal else goal)}
+    if not state and goals:
+        if not any(n["name"] == PREPARE for n in context.get_node_data(COUNTER + "1")["next"]):
             raise ValueError("未加载库存保持的任务覆盖，已停止")
-        state.update(read_stock(context, root, config, names))
-        if config["scan_if_missing"] and any(g.gaps(state["counts"]) is None for g in goals):
-            state["scanning"] = True
-            params = _parse_params(context.get_node_data(SCAN)["action"]["param"]["custom_action_param"])
-            return {"next": ["背包识别-start"]}, {
-                AUTH_NODE_NAME: {"attach": {"mode": LOCAL_ONLY_MODE}},
-                SCAN: {"action": {"param": {"custom_action_param": {**params, "snapshot_node": ENTRY}}}},
+        state.update(inventory.get_current_inventory(context, REPO_ROOT, names))
+        state.update(
+            runs={},
+            skip=[],
+            locked={},
+            button=context.get_node_data(START)["recognition"],
+            exp=context.get_node_data(CONFIG)["attach"],
+            levels={k: context.get_node_data(f"找到{k}历练具体层数")["recognition"]["param"] for k in ("修为", "经验")},
+        )
+        if config["scan_if_missing"] is True and any(gaps(g, state["counts"]) is None for g in goals.values()):
+            return {
+                ENTRY: {"next": ["背包识别-start"]},
+                inventory.AUTH_NODE_NAME: report_to_entry(inventory.LOCAL_ONLY_MODE),
             }
-    if state.pop("scanning", False):
-        snapshot = {k: v for k, v in config.get("snapshot", {}).items() if k in names}
-        if snapshot:
-            inventory.mark_scan(root, state, snapshot, inventory.timestamp(config["snapshot_at"]))
-            state["counts"].update(snapshot)
-            log(f"本次养成背包盘点确认 {len(snapshot)} 项")
-        else:
-            log("背包盘点失败，未确认的目标跳过")
-    counts = state["counts"]
-    for goal in goals:
-        label = goal.label
+    if records := config.get("records"):
+        inventory.apply_inventory_result(REPO_ROOT, state, records, selected=names)
+    for label, goal in goals.items():
         if label in state["skip"]:
             continue
+        counts = state["counts"]
         runs = state["runs"].get(label, 0)
-        if goal.experience:
+        missing = gaps(goal, counts)
+        xp = "经验" in goal
+        if xp:
             books = "、".join(f"{names[k]} {counts.get(k, '未知')}" for k in BOOK_XP)
-            log(f"{label}库存：{books}，已确认经验 {book_experience(counts)}/{goal.experience}")
+            current = f"{books}，已确认经验 {experience(counts)}/{goal['经验']}"
         else:
-            amounts = "、".join(f"{names[k]} {counts.get(k, '未知')}/{v}" for k, v in goal.targets.items())
-            log(f"{label}库存（当前/目标）：{amounts}")
-        gaps = goal.gaps(counts)
-        if not gaps:
-            reason = "库存未知，跳过" if gaps is None else "已达标，还需 0 次"
-            log(f"{label}{reason}，本轮已刷 {runs} 次")
-            if gaps is None:
+            current = "、".join(f"{names[k]} {counts.get(k, '未知')}/{v}" for k, v in goal.items())
+        logger.info(f"【库存保持】{label}库存（当前/目标）{current}，已刷 {runs} 次")
+        if not missing:
+            if missing is None:
                 state.setdefault("unknown", []).append(label)
+            logger.info(f"【库存保持】{label}" + ("库存未知，跳过" if missing is None else "已达标，还需 0 次"))
             state["skip"].append(label)
             continue
-        missing = "、".join(f"{names.get(k, k)} {n}" for k, n in gaps.items())
-        plan = goal.plan_batches(gaps, set(state["locked"].get(label, ())))
+        kind = "经验" if xp else "修为"
+        group = options["修为历练类别"].get(label, {})
+        default = state["exp"] if xp else group[CONFIG]["attach"]
+        levels, rates = options[kind + "历练级别"], {}
+        for stage, override in levels.items():
+            if stage not in state["locked"].get(label, []):
+                plan = parse_fixed_reward_plan(default | override[CONFIG]["attach"] | {"sweep_count": 1})
+                rewards = dict(plan.rewards)
+                rates[stage] = {"经验": experience(rewards)} if xp else rewards
+        plan = plan_batches(missing, rates)
+        gap = "、".join(f"{names.get(k, k)} {n}" for k, n in missing.items())
         need = sum(n for _, n in plan)
+        msg = f"{label}还缺{gap}，" + (f"预计还需 {need} 次" if need else "无可扫关卡")
         if state.get("exhausted") or runs >= GROUP_LIMIT or not plan:
-            log(f"{label}已刷 {runs} 次，还缺{missing}，" + (f"预计还需 {need} 次" if plan else "无可扫关卡"))
+            logger.info(f"【库存保持】{msg}")
             state["skip"].append(label)
             continue
         stage, n = plan[0]
         wanted = min(n, GROUP_LIMIT - runs)
-        state.update(label=label, stage=stage.name, wanted=wanted)
-        patch = plan_override(goal, stage, wanted, state)
-        desc = f"第{stage.name}层" if not goal.experience else stage.name
-        msg = f"{label}还缺{missing}，预计还需 {need} 次，本批计划{desc} {wanted} 次"
-        log(msg)
-        patch[BEGIN]["focus"] = msg
-        return {"next": [BEGIN]}, patch
-    summary = f"库存保持结束，本轮已刷 {sum(state['runs'].values())} 次"
+        state.update(label=label, stage=stage, wanted=wanted)
+        patch = group | levels[stage]
+        patch[CONFIG] = {"attach": default | patch[CONFIG]["attach"]}
+        patch = plan_override(kind, wanted, state, patch)
+        patch[BEGIN]["focus"] = f"{msg}，本批计划{stage if xp else f'第{stage}层'} {wanted} 次"
+        logger.info(f"【库存保持】{patch[BEGIN]['focus']}")
+        mode = inventory.AUTO_UPLOAD_MODE if state["account"] else inventory.LOCAL_ONLY_MODE
+        return patch | {ENTRY: {"next": [BEGIN]}, inventory.AUTH_NODE_NAME: report_to_entry(mode)}
+    total = sum(state.get("runs", {}).values())
+    summary = f"库存保持结束，本轮已刷 {total} 次"
     if state.get("unknown"):
         summary += f"。{'、'.join(state['unknown'])}库存未知，请先识别背包"
-    return {"next": [END]}, {END: {"focus": summary}}
+    return {ENTRY: {"next": [END]}, END: {"focus": summary}}
 
 
-def reserve(context, root, state):
-    settings = read_upload_settings(context, resolve_connection=False)
-    keys = inventory.stock_keys(settings, report_device_scope(context), None, None)
-    expected = {k: v for k, v in state["keys"].items() if k != "account"}
-    if keys != expected or (settings.mode == AUTO_UPLOAD_MODE) != bool(state["account"]):
-        raise ValueError("设备或连接码已变化，停止本次扫荡")
-    config = context.get_node_data(CONFIG)["attach"]
-    plan = parse_fixed_reward_plan(config)
-    if state.get("batch") or plan.sweep_count > state["wanted"]:
+def reserve(context, state):
+    plan = parse_fixed_reward_plan(context.get_node_data(CONFIG)["attach"])
+    if plan.sweep_count > state["wanted"]:
         raise ValueError("扫荡次数与本批计划不符")
-    batch = {
-        "id": uuid.uuid4().hex,
-        "account": state["account"],
-        "source": settings.connection_key,
-        "started": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-    }
-    state["batch"] = batch
-    inventory.mark_submission(root, state, batch, dict(plan.rewards))
-    # Check the button and the selected count again on the very frame used to click.
     count = context.get_node_data(COUNTER + str(plan.sweep_count))["recognition"]
+    batch = inventory.begin_sweep(context, REPO_ROOT, state, dict(plan.rewards))
+    both = [{"recognition": state["button"]}, {"recognition": count}]
     return {
         CONFIG: {"attach": {"maintenance_batch": batch}},
-        START: {
-            "recognition": {
-                "type": "And",
-                "param": {
-                    "all_of": [{"recognition": state["button"]}, {"recognition": count}],
-                },
-            }
-        },
+        START: {"recognition": {"type": "And", "param": {"all_of": both}}},
     }
 
 
-def outcome(context, root, state, node):
+def outcome(context, config, state, node):
     label = state["label"]
     if node == "库存保持-已结算":
-        config = context.get_node_data(CONFIG)["attach"]
-        plan = parse_fixed_reward_plan(config)
-        uploaded = config.get("uploaded_batch") == state["batch"]["id"]
-        inventory.finish_submission(root, state, settled=True, uploaded=uploaded)
-        for key, amount in plan.rewards:
-            state["counts"][key] += amount * plan.sweep_count
-        state["runs"][label] = state["runs"].get(label, 0) + plan.sweep_count
-        msg = f"{label}计划 {state['wanted']} 次，选中 {plan.sweep_count} 次并已见结算，本轮已刷 {state['runs'][label]} 次"
-        if plan.sweep_count < state["wanted"] and context.get_hit_count(RED):
+        attach = context.get_node_data(CONFIG)["attach"]
+        uploaded = attach.get("uploaded_batch") == state["batch"]["id"]
+        inventory.apply_inventory_result(REPO_ROOT, state, config["records"], uploaded=uploaded)
+        n = attach["sweep_count"]
+        state["runs"][label] = state["runs"].get(label, 0) + n
+        msg = f"{label}计划 {state['wanted']} 次，选中 {n} 次并已见结算，本轮已刷 {state['runs'][label]} 次"
+        if n < state["wanted"] and context.get_hit_count(RED):
             state["exhausted"] = True
-            msg += "，剩余体力不足"
     elif node == "库存保持-结算未确认":
-        if state.get("batch"):
-            inventory.finish_submission(root, state)
+        inventory.abort_sweep(REPO_ROOT, state)
         raise RuntimeError("扫荡结算或记账未确认，停止重试，需用新盘点核对")
     else:
-        if state.get("batch"):
-            inventory.finish_submission(root, state, rejected=True)
-        reason = node.removeprefix("库存保持-")
+        inventory.abort_sweep(REPO_ROOT, state, rejected=node in ("库存保持-体力不足", "库存保持-次数用完"))
         if node == "库存保持-关卡不可扫":
             state["locked"].setdefault(label, []).append(state["stage"])
         elif node == "库存保持-体力不足":
             state["exhausted"] = True
         else:
             state["skip"].append(label)
-        msg = f"{label} {state['stage']} {reason}，本轮已刷 {state['runs'].get(label, 0)} 次"
-    state["batch"] = None
-    log(msg)
+        msg = f"{label} {state['stage']} {node.removeprefix('库存保持-')}，本轮已刷 {state['runs'].get(label, 0)} 次"
+    logger.info(f"【库存保持】{msg}")
     return {"库存保持-返回": {"focus": msg}}
 
 
@@ -257,20 +230,14 @@ class InventoryMaintenance(CustomAction):
         try:
             config = context.get_node_data(ENTRY)["attach"]
             state = config.get("run", {})
-            entry = {}
             if argv.node_name == ENTRY:
-                entry, patch = decide(context, REPO_ROOT, config, state)
+                patch = decide(context, config, state)
             elif argv.node_name == PREPARE:
-                patch = reserve(context, REPO_ROOT, state)
+                patch = reserve(context, state)
             else:
-                patch = outcome(context, REPO_ROOT, state, argv.node_name)
-            patch[ENTRY] = {**entry, "attach": {"run": state}}
-            if not context.override_pipeline(patch):
-                raise RuntimeError("设置库存保持下一步失败")
-            return CustomAction.RunResult(success=True)
-        except (ValueError, RuntimeError, OSError) as exc:
-            logger.error(f"库存保持已停止：{exc}")
-            return CustomAction.RunResult(success=False)
+                patch = outcome(context, config, state, argv.node_name)
+            patch.setdefault(ENTRY, {})["attach"] = {"run": state, "records": []}
+            return CustomAction.RunResult(success=context.override_pipeline(patch))
         except Exception:
             logger.exception("库存保持已停止")
             return CustomAction.RunResult(success=False)

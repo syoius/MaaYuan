@@ -32,12 +32,12 @@
   "resource": [
     {
       "name": "简中（游戏界面）",
-      "path": ["./resource/base"],
+      "path": ["./resource/base", "./resource/common"],
       "option": ["连接码"]
     },
     {
       "name": "繁中（游戏界面）",
-      "path": ["./resource/zh_tw"],
+      "path": ["./resource/zh_tw", "./resource/common"],
       "option": ["连接码"]
     }
   ],
@@ -3190,7 +3190,6 @@
           "name": "本地库存报告",
           "option": ["保存到指定文件"],
           "pipeline_override": {
-            "库存保持启动": { "attach": { "stock_source": "local_report" } },
             "在线上传认证": { "attach": { "mode": "仅保存到本地" } }
           }
         },
@@ -3198,7 +3197,6 @@
           "name": "YuanHub 云库存",
           "description": "使用主界面的 YuanHub 连接码读取库存并同步扫荡掉落。需要「查看当前库存」和「导入并更新库存」权限。",
           "pipeline_override": {
-            "库存保持启动": { "attach": { "stock_source": "yuanhub" } },
             "在线上传认证": { "attach": { "mode": "自动上报" } }
           }
         }
@@ -3219,16 +3217,8 @@
       "label": "风火修为",
       "icon": "./resource/data/inventory-icons/cuishan.png",
       "cases": [
-        {
-          "name": "No",
-          "option": ["库存保持-风火套数"],
-          "pipeline_override": { "库存保持启动": { "attach": { "wind_fire_enabled": false } } }
-        },
-        {
-          "name": "Yes",
-          "option": ["库存保持-风火套数"],
-          "pipeline_override": { "库存保持启动": { "attach": { "wind_fire_enabled": true } } }
-        }
+        { "name": "No", "option": ["库存保持-风火套数"] },
+        { "name": "Yes", "option": ["库存保持-风火套数"], "pipeline_override": { "库存保持启动": { "attach": { "wind_fire_enabled": true } } } }
       ]
     },
     "库存保持-风火套数": {
@@ -3247,16 +3237,8 @@
       "label": "地水修为",
       "icon": "./resource/data/inventory-icons/zhuojiu.png",
       "cases": [
-        {
-          "name": "No",
-          "option": ["库存保持-地水套数"],
-          "pipeline_override": { "库存保持启动": { "attach": { "earth_water_enabled": false } } }
-        },
-        {
-          "name": "Yes",
-          "option": ["库存保持-地水套数"],
-          "pipeline_override": { "库存保持启动": { "attach": { "earth_water_enabled": true } } }
-        }
+        { "name": "No", "option": ["库存保持-地水套数"] },
+        { "name": "Yes", "option": ["库存保持-地水套数"], "pipeline_override": { "库存保持启动": { "attach": { "earth_water_enabled": true } } } }
       ]
     },
     "库存保持-地水套数": {
@@ -3275,16 +3257,8 @@
       "label": "阴阳修为",
       "icon": "./resource/data/inventory-icons/tongjing.png",
       "cases": [
-        {
-          "name": "No",
-          "option": ["库存保持-阴阳套数"],
-          "pipeline_override": { "库存保持启动": { "attach": { "yin_yang_enabled": false } } }
-        },
-        {
-          "name": "Yes",
-          "option": ["库存保持-阴阳套数"],
-          "pipeline_override": { "库存保持启动": { "attach": { "yin_yang_enabled": true } } }
-        }
+        { "name": "No", "option": ["库存保持-阴阳套数"] },
+        { "name": "Yes", "option": ["库存保持-阴阳套数"], "pipeline_override": { "库存保持启动": { "attach": { "yin_yang_enabled": true } } } }
       ]
     },
     "库存保持-阴阳套数": {
@@ -3303,16 +3277,8 @@
       "label": "经验历练",
       "icon": "./resource/data/inventory-icons/bingshuquanjuan.png",
       "cases": [
-        {
-          "name": "No",
-          "option": ["库存保持-经验人份"],
-          "pipeline_override": { "库存保持启动": { "attach": { "experience_enabled": false } } }
-        },
-        {
-          "name": "Yes",
-          "option": ["库存保持-经验人份"],
-          "pipeline_override": { "库存保持启动": { "attach": { "experience_enabled": true } } }
-        }
+        { "name": "No", "option": ["库存保持-经验人份"] },
+        { "name": "Yes", "option": ["库存保持-经验人份"], "pipeline_override": { "库存保持启动": { "attach": { "experience_enabled": true } } } }
       ]
     },
     "库存保持-经验人份": {
