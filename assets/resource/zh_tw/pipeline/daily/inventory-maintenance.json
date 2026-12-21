@@ -1,0 +1,47 @@
+{
+  "库存保持启动": {
+    "action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}},
+    "attach": {"scan_if_missing": false}
+  },
+  "库存保持-本批开始": {
+    "action": {
+      "type": "Custom",
+      "param": {"custom_action": "ResetCount", "custom_action_param": {"nodes": ["历练扫荡-读取实际次数", "历练扫荡-检测行动力是否充足", "下滑-密探列表-两行"]}}
+    }
+  },
+  "库存保持-超过计划": {
+    "recognition": {
+      "type": "OCR",
+      "param": {"roi": [309, 648, 93, 84], "expected": "^(?:[7-9]|[1-9][0-9]+)$", "replace": ["A", "4"]}
+    },
+    "action": {"type": "Click", "param": {"target": [226, 671, 37, 38]}},
+    "post_delay": 500,
+    "next": ["历练扫荡-读取实际次数"]
+  },
+  "库存保持-一次也不足": {
+    "recognition": {
+      "type": "And",
+      "param": {
+        "all_of": [{"recognition": "ColorMatch", "roi": [373, 804, 67, 51], "upper": [236, 127, 119], "lower": [185, 76, 68]}, {"recognition": "OCR", "expected": "^1$", "roi": [309, 648, 93, 84]}]
+      }
+    },
+    "next": ["库存保持-体力不足"]
+  },
+  "库存保持-准备提交": {
+    "action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}},
+    "next": ["点击开始历练扫荡"],
+    "timeout": 3500,
+    "on_error": ["库存保持-结算未确认"]
+  },
+  "库存保持-结算未确认": {"action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}}},
+  "库存保持-已结算": {"action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}}, "next": ["库存保持-返回"]},
+  "库存保持-关卡不可扫": {"action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}}, "next": ["库存保持-返回"]},
+  "库存保持-未开放": {"action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}}, "next": ["库存保持-返回"]},
+  "库存保持-次数用完": {"action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}}, "next": ["库存保持-返回"]},
+  "库存保持-体力不足": {"action": {"type": "Custom", "param": {"custom_action": "InventoryMaintenance"}}, "next": ["库存保持-返回"]},
+  "库存保持-返回": {
+    "action": {"type": "Custom", "param": {"custom_action": "SubTask", "custom_action_param": {"sub": ["返回主界面左半屏"]}}},
+    "next": ["库存保持启动"]
+  },
+  "库存保持-结束": {}
+}

@@ -32,12 +32,12 @@
   "resource": [
     {
       "name": "简中（游戏界面）",
-      "path": ["./resource/base", "./resource/common"],
+      "path": ["./resource/base"],
       "option": ["连接码"]
     },
     {
       "name": "繁中（游戏界面）",
-      "path": ["./resource/zh_tw", "./resource/common"],
+      "path": ["./resource/zh_tw"],
       "option": ["连接码"]
     }
   ],

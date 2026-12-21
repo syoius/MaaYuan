@@ -133,7 +133,12 @@ class Bag(CustomAction):
         return True
 
 
-def replay_overrides():
+def maintenance_pipeline(lang):
+    path = ROOT / "assets/resource" / lang / "pipeline/daily/inventory-maintenance.json"
+    return json.loads(path.read_text("utf-8"))
+
+
+def replay_overrides(lang):
     overrides = deepcopy(PRESET["pipeline_override"])
 
     def set_node(name, **fields):
@@ -162,8 +167,7 @@ def replay_overrides():
     set_node(task.START, recognition=hit, action=click(30))
     set_node("历练扫荡-固定奖励上报", recognition=match(3, 1))
     set_node("历练次数不足check", recognition=match(4, 1))
-    nodes = ROOT / "assets/resource/common/pipeline/daily/inventory-maintenance.json"
-    for name in ("背包识别-start", "返回主界面左半屏", *json.loads(nodes.read_text("utf-8"))):
+    for name in ("背包识别-start", "返回主界面左半屏", *maintenance_pipeline(lang)):
         set_node(name)
     for node in overrides.values():
         node.update(pre_delay=0, post_delay=0, post_wait_freezes=0, rate_limit=1, timeout=100)
@@ -203,7 +207,7 @@ class MaintenanceTests(unittest.TestCase):
         resource.register_custom_action("PagedItemRecognition", scanner)
         engine = Tasker()
         self.assertTrue(game.post_connection().wait().status.succeeded and engine.bind(resource, game))
-        overrides = replay_overrides()
+        overrides = replay_overrides(lang)
         overrides[task.ENTRY]["attach"] = BASE | options
         overrides[inv.AUTH_NODE_NAME] = {"attach": game.auth}
         with patch.object(task, "plan_override", game.stage):
@@ -216,6 +220,9 @@ class MaintenanceTests(unittest.TestCase):
                 self.fail("库存保持未结束")
             del scanner.game
             self.assertEqual(job.status.succeeded, success, [n.name for n in job.get().nodes])
+
+    def test_locale_pipelines_match(self):
+        self.assertEqual(maintenance_pipeline("base"), maintenance_pipeline("zh_tw"))
 
     def test_native_presets_and_shared_material_drops(self):
         options, ui = UI["option"], PRESET
