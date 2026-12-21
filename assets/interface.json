@@ -375,7 +375,7 @@
         "重楼-自定义延时",
         "重楼-选择超时后行为",
         "重楼-战斗失败后行为",
-        "战斗超时自动关闭游戏",
+        "重楼-战斗超时时间",
         "重楼-最终挑战行为",
         "重楼-自定义识别精度"
       ]
@@ -16492,7 +16492,9 @@
           "name": "Yes",
           "pipeline_override": {
             "重楼Agent-著录配置": {
-              "attach": { "custom_priority_enabled": true }
+              "attach": {
+                "custom_priority_enabled": true
+              }
             }
           },
           "option": ["重楼Agent-优先著录名称"]
@@ -16514,7 +16516,9 @@
       ],
       "pipeline_override": {
         "重楼Agent-著录配置": {
-          "attach": { "preferred_names": "{buff名称}" }
+          "attach": {
+            "preferred_names": "{buff名称}"
+          }
         }
       }
     },
@@ -17784,6 +17788,72 @@
                 "start": "[color:Red]重楼-选择超时！正在尝试关闭游戏！[/color]",
                 "toast": "重楼-选择超时！正在尝试关闭游戏！"
               }
+            }
+          }
+        }
+      ]
+    },
+    "重楼-战斗超时时间": {
+      "type": "select",
+      "label": "战斗超时时间",
+      "default_case": "5分钟",
+      "cases": [
+        {
+          "name": "5分钟",
+          "option": ["重楼-战斗超时后行为"],
+          "pipeline_override": {
+            "重楼事件-战斗中": {
+              "timeout": 300000
+            }
+          }
+        },
+        {
+          "name": "10分钟",
+          "option": ["重楼-战斗超时后行为"],
+          "pipeline_override": {
+            "重楼事件-战斗中": {
+              "timeout": 600000
+            }
+          }
+        },
+        {
+          "name": "20分钟",
+          "option": ["重楼-战斗超时后行为"],
+          "pipeline_override": {
+            "重楼事件-战斗中": {
+              "timeout": 1200000
+            }
+          }
+        },
+        {
+          "name": "30分钟",
+          "option": ["重楼-战斗超时后行为"],
+          "pipeline_override": {
+            "重楼事件-战斗中": {
+              "timeout": 1800000
+            }
+          }
+        }
+      ]
+    },
+    "重楼-战斗超时后行为": {
+      "type": "select",
+      "label": "战斗超时后行为",
+      "default_case": "关闭游戏",
+      "cases": [
+        {
+          "name": "关闭游戏",
+          "pipeline_override": {}
+        },
+        {
+          "name": "停止任务",
+          "pipeline_override": {
+            "重楼事件-战斗超时": {
+              "focus": {
+                "start": "[color:Red]重楼战斗超时，停止任务[/color]",
+                "toast": "重楼战斗超时，停止任务"
+              },
+              "next": ["stop"]
             }
           }
         }
