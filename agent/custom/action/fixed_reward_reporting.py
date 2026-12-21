@@ -16,12 +16,11 @@ from custom.action.inventory_reporting import (
     AUTO_UPLOAD_MODE,
     DAILY_TOKEN_REQUIRED_HINT,
     LOCAL_ONLY_MODE,
-    UploadSettings,
     append_inventory_report,
     build_exchange_document,
     inventory_recovery_hint,
     read_upload_settings,
-    report_device_scope,
+    report_scope,
     update_upload_status,
     upload_inventory_document,
 )
@@ -130,53 +129,78 @@ def build_fixed_reward_results(
     ]
 
 
-def save_fixed_rewards(
+def _save_and_upload(
+    context: Context,
+    config: dict,
     plan: FixedRewardPlan,
-    names: dict[str, str],
-    path: Path,
-    account_id: str | None,
-    settings: UploadSettings,
-    device_scope: str | None,
-    *,
-    invocation_id: str | None = None,
-    effective_at: str | None = None,
-) -> bool:
-    """Save one settled batch. Return whether YuanHub acknowledged its record."""
-    exported_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    results: list[dict],
+) -> Path:
+    batch = config.get("maintenance_batch")
+    upload_settings = read_upload_settings(
+        context, DAILY_TOKEN_REQUIRED_HINT, resolve_connection=not batch
+    )
+    if batch and (
+        batch["source"] != upload_settings.connection_key
+        or bool(batch["account"]) != (upload_settings.mode == AUTO_UPLOAD_MODE)
+    ):
+        raise ValueError("上报设置已变化，停止记账，请重新盘点")
+    bound_account, report_path = _resolve_inventory_report_context(
+        config,
+        None,
+        upload_settings,
+    )
+    if batch and bound_account and bound_account.id != batch["account"]:
+        raise ValueError("库存账号已变化，停止记账，请重新盘点")
+    timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
     document = build_exchange_document(
-        build_fixed_reward_results(plan, names),
-        invocation_id or uuid.uuid4().hex,
-        effective_at or exported_at,
-        exported_at,
+        results,
+        batch["id"] if batch else uuid.uuid4().hex,
+        batch["started"] if batch else timestamp,
+        timestamp,
         plan.acquisition_channel,
         "reward_delta",
         None,
-        account_id,
+        bound_account.id if bound_account is not None else None,
+        None,
     )
-    initial_status = "等待自动上报" if settings.mode == AUTO_UPLOAD_MODE else LOCAL_ONLY_MODE
-    append_inventory_report(path, document, initial_status, device_scope=device_scope)
-    if settings.mode == LOCAL_ONLY_MODE:
-        return False
+    initial_status = (
+        "等待自动上报"
+        if upload_settings.mode == AUTO_UPLOAD_MODE
+        else "仅保存到本地"
+    )
+    append_inventory_report(
+        report_path,
+        document,
+        initial_status,
+        device_scope=report_scope(context, upload_settings, bound_account),
+    )
+    if upload_settings.mode == LOCAL_ONLY_MODE:
+        return report_path
 
-    result = upload_inventory_document(document, settings)
-    confirmed = result.success and result.received_records == 1
-    if confirmed:
-        status = "自动上报成功"
-    else:
-        status = "上报结果未确认" if result.success else "自动上报失败"
-        logger.warning(
-            f"【广陵库房】历练奖励{status}（{result.message}），报告：{path}。"
-            f"{inventory_recovery_hint(result)}"
-        )
+    if batch and not bound_account:
+        raise ValueError("无法确认库存账号，奖励保留在本地，请重新盘点")
+    upload_result = upload_inventory_document(document, upload_settings)
+    record_ids = [record["record_id"] for record in document["records"]]
+    confirmed = upload_result.success and (not batch or upload_result.received_records == len(record_ids))
+    status = "自动上报成功" if confirmed else ("上报结果未确认" if upload_result.success else "自动上报失败")
+    final_status = f"{status}（{upload_result.message}）"
     try:
-        record_id = document["records"][0]["record_id"]
-        update_upload_status(path, record_id, f"{status}（{result.message}）")
+        update_upload_status(report_path, record_ids, final_status)
     except Exception as exc:
         logger.warning(
             "【广陵库房】无法更新历练奖励 TXT 上报状态，"
             f"原始记录仍然有效: {exc}"
         )
-    return confirmed
+    if not confirmed:
+        logger.warning(
+            f"【广陵库房】历练奖励{final_status}，记录已保存至 {report_path}。"
+            f"{inventory_recovery_hint(upload_result)}"
+        )
+    elif batch and not context.override_pipeline(
+        {DEFAULT_CONFIG_NODE: {"attach": {"uploaded_batch": batch["id"]}}}
+    ):
+        raise RuntimeError("无法传递本批上报回执")
+    return report_path
 
 
 @AgentServer.custom_action("FixedRewardReporting")
@@ -200,16 +224,12 @@ class FixedRewardReporting(CustomAction):
                 raise ValueError(f"未找到固定奖励配置节点: {config_node}")
             attach = config.get("attach")
             plan = parse_fixed_reward_plan(attach)
-            settings = read_upload_settings(context, DAILY_TOKEN_REQUIRED_HINT)
-            account, report_path = _resolve_inventory_report_context(attach, None, settings)
-            save_fixed_rewards(
-                plan, _item_names(), report_path, account.id if account else None,
-                settings, None if account else report_device_scope(context, settings),
-            )
+            results = build_fixed_reward_results(plan, _item_names())
+            report_path = _save_and_upload(context, attach, plan, results)
             logger.info(
                 "【广陵库房】历练扫荡奖励已记录："
                 f"channel={plan.acquisition_channel}, sweeps={plan.sweep_count}, "
-                f"items={len(plan.rewards)}, report={report_path}"
+                f"items={len(results)}, report={report_path}"
             )
             return CustomAction.RunResult(success=True)
         except Exception as exc:

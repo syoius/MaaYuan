@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
 from custom.action.fixed_reward_reporting import parse_fixed_reward_plan
-
 
 SET_COST = (180, 570, 1440, 2550, 3420, 2100)
 BOOK_XP = {"bingshucanjuan": 100, "bingshuquanjuan": 1000, "liutaobingshu": 10000}
@@ -22,14 +20,6 @@ CONFIG = "历练奖励配置"
 
 def book_experience(counts: dict[str, int]) -> int:
     return sum(counts.get(key, 0) * amount for key, amount in BOOK_XP.items())
-
-
-def merge_fields(dest: dict, source: dict):
-    for key, value in source.items():
-        if isinstance(value, dict) and isinstance(dest.get(key), dict):
-            merge_fields(dest[key], value)
-        else:
-            dest[key] = deepcopy(value)
 
 
 @dataclass
@@ -57,15 +47,9 @@ class Goal:
             return {"经验": self.experience - xp}
         if not self.targets.keys() <= stock.keys():
             return None
-        return {
-            key: amount - stock[key]
-            for key, amount in self.targets.items()
-            if amount > stock[key]
-        }
+        return {key: amount - stock[key] for key, amount in self.targets.items() if amount > stock[key]}
 
-    def plan_batches(
-        self, gaps: dict[str, int], unavailable: set[str]
-    ) -> list[tuple[Stage, int]]:
+    def plan_batches(self, gaps: dict[str, int], unavailable: set[str]) -> list[tuple[Stage, int]]:
         stages = [s for s in self.stages if s.name not in unavailable]
         if self.experience:
             yields = [{"经验": book_experience(s.rewards)} for s in stages]
@@ -78,9 +62,7 @@ class Goal:
             for key in order:
                 if remaining[key] <= 0:
                     continue
-                candidates = [
-                    (y.get(key, 0), i) for i, y in enumerate(yields) if y.get(key, 0)
-                ]
+                candidates = [(y.get(key, 0), i) for i, y in enumerate(yields) if y.get(key, 0)]
                 if not candidates:
                     continue
                 rate, index = max(candidates)
@@ -93,15 +75,11 @@ class Goal:
 
         plans = [allocate(gaps), allocate(reversed(gaps))]
         # With equal total runs, a single stage saves a second trip through the menus.
-        for stage, rates in zip(stages, yields):
+        for stage, rates in zip(stages, yields, strict=True):
             if gaps and gaps.keys() <= rates.keys():
-                runs = max(
-                    (n + rates[key] - 1) // rates[key] for key, n in gaps.items()
-                )
+                runs = max((n + rates[key] - 1) // rates[key] for key, n in gaps.items())
                 plans.append([(stage, runs)])
-        return min(
-            plans, key=lambda batches: (sum(n for _, n in batches), len(batches))
-        )
+        return min(plans, key=lambda batches: (sum(n for _, n in batches), len(batches)))
 
 
 def load_goals(root: Path, config: dict) -> list[Goal]:
@@ -113,8 +91,7 @@ def load_goals(root: Path, config: dict) -> list[Goal]:
     for group_key, label in (*ELEMENT_GROUPS, ("experience", "经验历练")):
         xp = group_key == "experience"
         target = config.get("experience_target" if xp else f"{group_key}_sets", 0)
-        # Earlier task configurations used a nonzero quantity as their opt-in.
-        enabled = config.get(f"{group_key}_enabled", target != 0)
+        enabled = config.get(f"{group_key}_enabled", False)
         if type(enabled) is not bool:
             raise ValueError(f"{label}开关无效")
         allowed = (0, 2386300, 4772600, 7158900) if xp else range(4)
@@ -124,31 +101,24 @@ def load_goals(root: Path, config: dict) -> list[Goal]:
             continue
         kind = "经验" if xp else "修为"
         if xp:
-            group = {
-                CONFIG: {
-                    "attach": {
-                        "acquisition_channel": "历练-经验",
-                        "reward_item_ids": ["bingshucanjuan", "bingshuquanjuan"],
-                    }
-                }
+            group = {}
+            rewards = {
+                "acquisition_channel": "历练-经验",
+                "reward_item_ids": ["bingshucanjuan", "bingshuquanjuan"],
             }
             targets = {}
         else:
-            case = next(
-                c for c in options["修为历练类别"]["cases"] if c["name"] == label
-            )
+            case = next(c for c in options["修为历练类别"]["cases"] if c["name"] == label)
             group = case["pipeline_override"]
-            ids = group[CONFIG]["attach"]["reward_item_ids"]
-            targets = {
-                item: cost * target for item, cost in zip(ids, SET_COST, strict=True)
-            }
+            rewards = group[CONFIG]["attach"]
+            ids = rewards["reward_item_ids"]
+            targets = {item: cost * target for item, cost in zip(ids, SET_COST, strict=True)}
         stages = []
         for level in options[f"{kind}历练级别"]["cases"]:
-            override = deepcopy(group)
-            merge_fields(override, level["pipeline_override"])
-            plan = parse_fixed_reward_plan(
-                {**override[CONFIG]["attach"], "sweep_count": 1}
-            )
+            override = group | level["pipeline_override"]
+            attach = rewards | override[CONFIG]["attach"]
+            override[CONFIG] = {"attach": attach}
+            plan = parse_fixed_reward_plan({**attach, "sweep_count": 1})
             stages.append(Stage(level["name"], dict(plan.rewards), override))
         goals.append(Goal(kind, label, targets, target if xp else 0, stages))
     return goals

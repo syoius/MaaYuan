@@ -7,8 +7,8 @@ import re
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from hashlib import sha256
@@ -49,9 +49,6 @@ class UploadSettings:
     @property
     def connection_key(self) -> str:
         return sha256(f"{self.base_url}\0{self.token}".encode()).hexdigest()
-
-    def bound_directory(self, root: Path) -> Path:
-        return root / "data/inventory-maintenance" / self.connection_key
 
 
 @dataclass(frozen=True)
@@ -388,8 +385,13 @@ def report_device_scope(context: Any, settings: UploadSettings | None = None) ->
         re.IGNORECASE,
     ):
         return None
-    scope = f"{device_id}\0{settings.base_url}\0{settings.token}" if settings and settings.token else device_id
-    return sha256(scope.encode()).hexdigest()
+    if settings and settings.token:
+        device_id = f"{device_id}\0{settings.base_url}\0{settings.token}"
+    return sha256(device_id.encode()).hexdigest()
+
+
+def report_scope(context, settings, account):
+    return settings.connection_key if account else report_device_scope(context, settings)
 
 
 def parse_record_options(params: dict) -> tuple[str, str | None]:
@@ -542,51 +544,21 @@ def build_exchange_document(
 
 
 @contextmanager
-def inventory_file_lock(path: Path, *, busy: str | None = None):
+def inventory_file_lock(path: Path):
     with path.open("a+b") as lock:
         if lock.tell() == 0:
             lock.write(b"0")
             lock.flush()
         lock.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
+        if os.name == "nt":
+            import msvcrt
 
-                mode = msvcrt.LK_NBLCK if busy else msvcrt.LK_LOCK
-                msvcrt.locking(lock.fileno(), mode, 1)
-            else:
-                import fcntl
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
 
-                mode = fcntl.LOCK_EX | (fcntl.LOCK_NB if busy else 0)
-                fcntl.flock(lock.fileno(), mode)
-        except (PermissionError, BlockingIOError) as exc:
-            if busy:
-                raise RuntimeError(busy) from exc
-            raise
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         yield
-
-
-def _trim_incomplete_report_tail(file) -> None:
-    start = REPORT_START.encode("utf-8")
-    end = b"\n" + REPORT_END.encode("utf-8")
-    size = file.seek(0, os.SEEK_END)
-    if not size:
-        return
-    file.seek(max(0, size - len(end) - 8))
-    if file.read().rstrip(b"\r\n").endswith(end):
-        return
-    file.seek(0)
-    prefix = file.read(len(start) + len(codecs.BOM_UTF8))
-    header = prefix.removeprefix(codecs.BOM_UTF8)
-    if header.startswith(start) or start.startswith(header) or codecs.BOM_UTF8.startswith(prefix):
-        file.seek(0)
-        data = file.read()
-        footer = re.compile(re.escape(end) + rb"(?=\r?\n|$)")
-        last_end = 0
-        for match in footer.finditer(data):
-            last_end = match.end()
-        file.truncate(last_end)
-    file.seek(0, os.SEEK_END)
 
 
 def append_inventory_report(
@@ -620,7 +592,7 @@ def append_inventory_report(
     reference = {"r": [record["record_id"] for record in records]}
     if "account_id" in first_record:
         reference["a"] = first_record["account_id"]
-    elif device_scope:
+    if device_scope:
         reference["d"] = device_scope
     if "snapshot_scope" in first_record:
         reference["s"] = first_record["snapshot_scope"]
@@ -641,7 +613,6 @@ def append_inventory_report(
     path.parent.mkdir(parents=True, exist_ok=True)
     with _REPORT_LOCK, inventory_file_lock(path.with_name(f".{path.name}.lock")):
         with path.open("a+b") as file:
-            _trim_incomplete_report_tail(file)
             if file.tell() == 0:
                 file.write(codecs.BOM_UTF8)
             else:
@@ -759,12 +730,16 @@ def _successful_upload(status_code: int, response_body: str) -> UploadResult:
     try:
         payload = json.loads(response_body)
         data = payload.get("data", payload)
-        if isinstance(data, dict):
+        status = payload.get("status_code", payload.get("statusCode", 200))
+        if isinstance(data, dict) and status == 200:
             accepted = data.get("accepted")
             duplicates = data.get("duplicates")
             if accepted is not None and duplicates is not None:
                 message += f"，accepted={accepted}，duplicates={duplicates}"
-                if type(accepted) is int and type(duplicates) is int and min(accepted, duplicates) >= 0:
+                archived = data.get("history_only", data.get("historyOnly", 0))
+                if archived or data.get("superseded"):
+                    message += "，记录仅存档或已被更新盘点覆盖"
+                elif type(accepted) is int and type(duplicates) is int and min(accepted, duplicates) >= 0:
                     received = accepted + duplicates
     except (ValueError, AttributeError):
         pass

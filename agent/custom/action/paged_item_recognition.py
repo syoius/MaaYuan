@@ -52,7 +52,7 @@ from custom.action.inventory_reporting import (
     is_dispatch_reward,
     parse_record_options,
     read_upload_settings,
-    report_device_scope,
+    report_scope,
     resolve_inventory_report_destination,
     update_upload_status,
     upload_inventory_document,
@@ -1817,7 +1817,7 @@ def _resolve_inventory_report_context(
     report_path = resolve_inventory_report_destination(
         params.get("inventory_report_path"),
         filename_part,
-        upload_settings.bound_directory(REPO_ROOT) if bound_account else REPO_ROOT,
+        REPO_ROOT,
         filename_prefix=filename_prefix,
     )
     if account_error is not None:
@@ -2532,10 +2532,6 @@ class PagedItemRecognition(CustomAction):
                 logger.info(f"【广陵库房】{bag_label}{status}，本次识别到 {recognized_count} 种，正在保存结果……")
             exported_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
             invocation_id = uuid.uuid4().hex
-            account_id = bound_account.id if bound_account else None
-            if snapshot_list is not None and upload_settings.mode == LOCAL_ONLY_MODE:
-                invocation_id = params.get("invocation_id") or invocation_id
-                account_id = params.get("local_account_id")
             document = build_exchange_document(
                 results,
                 invocation_id,
@@ -2544,7 +2540,7 @@ class PagedItemRecognition(CustomAction):
                 acquisition_channel,
                 record_type,
                 snapshot_scope,
-                account_id,
+                bound_account.id if bound_account is not None else None,
                 stamina_cost,
             )
             initial_status = (
@@ -2558,8 +2554,13 @@ class PagedItemRecognition(CustomAction):
                 inventory_report_path,
                 document,
                 initial_status,
-                device_scope=None if bound_account else report_device_scope(context, upload_settings),
+                device_scope=report_scope(context, upload_settings, bound_account),
             )
+            if bag_tab == "tab3-1" and (output := params.get("snapshot_node")):
+                counts = {e["id"]: e["count"] for e in document["records"][0]["entries"]}
+                snapshot = {"snapshot": counts, "snapshot_at": scan_started_at}
+                if not context.override_pipeline({output: {"attach": snapshot}}):
+                    raise RuntimeError("传递本次养成背包读数失败")
             record_ids = [record["record_id"] for record in document["records"]]
 
             if upload_settings.mode == LOCAL_ONLY_MODE:
