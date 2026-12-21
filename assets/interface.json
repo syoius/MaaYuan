@@ -16437,13 +16437,8 @@
     },
     "重楼-著录与购物模式": {
       "type": "select",
-      "default_case": "无 Agent 版",
+      "default_case": "Agent 版",
       "cases": [
-        {
-          "name": "无 Agent 版",
-          "pipeline_override": {},
-          "option": ["重楼-是否检查著录", "重楼-酎金市自动购物"]
-        },
         {
           "name": "Agent 版",
           "pipeline_override": {},
@@ -16452,6 +16447,11 @@
             "重楼Agent-酎金市自动购物",
             "重楼Agent-是否自定义优先著录"
           ]
+        },
+        {
+          "name": "无 Agent 版",
+          "pipeline_override": {},
+          "option": ["重楼-是否检查著录", "重楼-酎金市自动购物"]
         }
       ],
       "description": "切换著录和酎金市的处理方式。无 Agent 版沿用原有流程。（给有些Agent启动失败的殿下使用！）Agent 版支持自定义著录名称、指定著录优先级。"
