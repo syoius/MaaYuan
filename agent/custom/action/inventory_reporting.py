@@ -900,14 +900,12 @@ def _local_inventory(root, settings, names, device):
         for rid, row in _report_items(path, names, device if path in paths else "", connection, profile):
             if records.setdefault(rid, row) != row:
                 raise ValueError("本地库存报告中同一记录 ID 的内容冲突")
-    counts, dates, receipts = {}, {}, set()
-    for rid, (at, scope, items) in sorted(records.items(), key=lambda r: (r[1][0], bool(r[1][1]))):
+    counts, dates = {}, {}
+    for at, scope, items in sorted(records.values(), key=lambda r: (r[0], bool(r[1]))):
         _apply_items(counts, items, scope)
         if scope:
             dates.update(dict.fromkeys(items, at))
-        else:
-            receipts.update((rid, key) for key in items)
-    return counts, dates, receipts
+    return counts, dates
 
 
 def _cloud_inventory(account, settings, names):
@@ -935,97 +933,102 @@ def _cloud_inventory(account, settings, names):
     return counts, dates, row.get("user_id")
 
 
-def _digest(values):
-    return sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
-
-
-def _inventory_keys(context, settings, account=None, user=None):
+def _sweep_scope(context, settings, account=None, user=None):
     device = report_device_scope(context)
     if not device:
         raise ValueError("无法确认当前设备，不能核对库存")
-    keys = {"device": _digest([device, (settings.report_filename or "").casefold()])}
+    profile = (settings.report_filename or "").casefold()
+    scope = {"device": sha256(f"{device}\0{profile}".encode()).hexdigest()}
     if settings.token:
-        keys["connection"] = settings.connection_key
-        if account and user:
-            keys["account"] = _digest([settings.base_url, user, account])
-    return keys
+        scope["connection"] = settings.connection_key
+    if account and user:
+        scope["account"] = sha256(f"{settings.base_url}\0{user}\0{account}".encode()).hexdigest()
+    return scope
+
+
+def _same_scope(left, right):
+    # Prefer a verified account, then a code. An unbound submission still needs its device/profile.
+    for key in ("account", "connection", "device"):
+        if key in left and key in right:
+            return left[key] == right[key]
+    return False
 
 
 @contextmanager
-def _sweep_checks(root, state):
-    """Guard the gap between submitting and recording. Never persist a second balance."""
-    path = root / "data/inventory-maintenance/checks.json"
+def _pending_sweeps(root, state, *, submitting=False):
+    """Only unresolved submissions survive a task. Serialize concurrent read/modify/write operations."""
+    path = root / "data/inventory-maintenance/pending.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with inventory_file_lock(path.with_suffix(".lock")):
-        data = json.loads(path.read_text("utf-8")) if path.exists() else {}
-        scopes = [data.setdefault(k, {}) for k in sorted(state["keys"].values())]
-        before = _digest(scopes)
-        if state.get("stamp", before) != before:
-            raise RuntimeError("其他库存任务已更新该账号，请重新读取库存")
-        yield scopes
-        state["stamp"] = _digest(scopes)
-        if state["stamp"] != before:
+        version = path.stat().st_mtime_ns if path.exists() else 0
+        if submitting and state["version"] != version:
+            raise RuntimeError("库存任务状态已变化，请重新读取库存")
+        before = path.read_text("utf-8") if version else "{}"
+        pending = json.loads(before)
+        yield pending
+        after = json.dumps(pending)
+        if after != before:
             temp = path.with_suffix(".tmp")
-            temp.write_text(json.dumps(data), encoding="utf-8")
+            temp.write_text(after, encoding="utf-8")
             temp.replace(path)
+            version = path.stat().st_mtime_ns
+        state["version"] = version
+
+
+def _reconcile(root, state, dates):
+    with _pending_sweeps(root, state) as pending:
+        for batch_id, marker in list(pending.items()):
+            if not _same_scope(state["scope"], marker["scope"]):
+                continue
+            # A crash before the game responded leaves no reliable settlement time.
+            cutoff = marker.setdefault("after", time.time())
+            stale = [key for key in marker["items"] if dates.get(key, 0) <= cutoff]
+            for key in stale:
+                state["counts"].pop(key, None)
+            # A local scan can guide this run but cannot refresh a stale cloud balance.
+            if marker["cloud"] and not state["cloud"]:
+                continue
+            if stale:
+                marker["items"] = stale
+            else:
+                del pending[batch_id]
 
 
 def get_current_inventory(context, root, names):
     from utils import logger
 
-    started = time.time()
     settings = read_upload_settings(context, resolve_connection=False)
     cloud = settings.mode == AUTO_UPLOAD_MODE
-    counts, dates, receipts, account, user = {}, {}, set(), None, None
+    counts, dates, account, user = {}, {}, None, None
     try:
         if not cloud:
-            counts, dates, receipts = _local_inventory(root, settings, names, report_device_scope(context, settings))
+            counts, dates = _local_inventory(root, settings, names, report_device_scope(context, settings))
         elif settings.token:
             account = get_bound_account(settings).id
             counts, dates, user = _cloud_inventory(account, settings, names)
         else:
             logger.warning(TOKEN_REQUIRED_HINT)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        if cloud:  # Do not upload fallback results under a mismatched identity.
+        if cloud:  # A mismatched identity must never authorize a fallback upload.
             raise
         logger.warning(f"无法读取本地库存：{exc}")
     except (OSError, RuntimeError) as exc:
         logger.warning(f"无法读取库存：{exc}")
 
-    keys = _inventory_keys(context, settings, account, user)
-    state = {"keys": keys, "account": account, "counts": counts}
-    old = root / "data/inventory-maintenance/history.sqlite3"
-    cutoff = old.stat().st_mtime if old.exists() else 0
-    with _sweep_checks(root, state) as scopes:
-        for key, at in dates.items():
-            if at <= cutoff:
-                counts.pop(key, None)
-            for scope in scopes:
-                marker = scope.get(key)
-                if not marker or (keys.get("account") and marker.get("account", keys["account"]) != keys["account"]):
-                    continue
-                end = marker.setdefault("end", time.time())
-                synced = marker.get("cloud") == at and marker.get("owner") in keys.values()
-                local = marker.get("scan") == at or (
-                    marker.get("local") == at and (marker.get("receipt"), key) in receipts
-                )
-                if at <= end and (end >= started or not (synced if cloud else local)):
-                    counts.pop(key, None)
-    state["local"] = {k: dates[k] for k in counts}
-    state["baselines"] = state["local"].copy() if cloud else {}
+    state = {
+        "scope": _sweep_scope(context, settings, account, user),
+        "account": account,
+        "cloud": cloud,
+        "counts": counts,
+    }
+    _reconcile(root, state, dates)
     return state
-
-
-def _marker(state, **fields):
-    if owner := state["keys"].get("account"):
-        fields["account"] = owner
-    return fields
 
 
 def begin_sweep(context, root, state, items):
     settings = read_upload_settings(context, resolve_connection=False)
     if (
-        _inventory_keys(context, settings) != {k: v for k, v in state["keys"].items() if k != "account"}
+        _sweep_scope(context, settings) != {k: v for k, v in state["scope"].items() if k != "account"}
         or (settings.mode == AUTO_UPLOAD_MODE) != bool(state["account"])
         or state.get("batch")
     ):
@@ -1035,66 +1038,38 @@ def begin_sweep(context, root, state, items):
         "account": state["account"],
         "source": settings.connection_key,
         "started": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "items": list(items),
     }
-    with _sweep_checks(root, state) as scopes:
-        state["previous"] = [{k: scope.get(k) for k in items} for scope in scopes]
-        for scope in scopes:
-            for key in items:
-                scope[key] = _marker(state, start=_timestamp(batch["started"]))
+    with _pending_sweeps(root, state, submitting=True) as pending:
+        pending[batch["id"]] = {"scope": state["scope"], "items": batch["items"], "cloud": state["cloud"]}
     state["batch"] = batch
     return batch
 
 
-def abort_sweep(root, state, *, rejected=False):
-    """Restore previous checks only after the game explicitly refused the sweep."""
-    if not state.get("batch"):
-        return
-    with _sweep_checks(root, state) as scopes:
-        for scope, old in zip(scopes, state.pop("previous"), strict=True):
-            for key, prior in old.items():
-                if not rejected:
-                    scope[key]["end"] = time.time()
-                elif prior:
-                    scope[key] = prior
-                else:
-                    del scope[key]
-    state["batch"] = None
+def finish_sweep(root, state, *, confirmed=False):
+    if batch := state.pop("batch", None):
+        with _pending_sweeps(root, state) as pending:
+            if confirmed:
+                del pending[batch["id"]]
+            else:
+                pending[batch["id"]]["after"] = time.time()
 
 
 def apply_inventory_result(root, state, records, *, uploaded=False, selected=None):
-    """Apply only items confirmed by a scan or the receipt for the pending sweep."""
-    batch = state.get("batch")
     record = next((r for r in records if r["entity_type"] == "item"), None)
     items = _item_counts(record, selected) if record else {}
-    if batch:
+    if batch := state.get("batch"):
         if (
             not record
             or record["record_id"] != "myshare:" + batch["id"]
-            or (record["record_type"] != "reward_delta" or items.keys() != state["previous"][0].keys())
+            or record["record_type"] != "reward_delta"
+            or items.keys() != set(batch["items"])
         ):
-            abort_sweep(root, state)
+            finish_sweep(root, state)
             raise ValueError("未取得本批完整历练奖励记录，请重新盘点")
-        at = time.time()
+        finish_sweep(root, state, confirmed=not state["cloud"] or uploaded)
+        _apply_items(state["counts"], items, False)
     elif record and record["record_type"] == "stock_snapshot":
-        at = _timestamp(record["effective_at"])
-        state["local"].update(dict.fromkeys(items, at))
-    else:
-        return
-    with _sweep_checks(root, state) as scopes:
-        for key, value in items.items():
-            if batch:
-                marker = _marker(state, end=at, receipt=record["record_id"], local=state["local"].get(key))
-                if uploaded:
-                    marker["owner"] = state["keys"].get("account") or state["keys"]["connection"]
-                    marker["cloud"] = state["baselines"].get(key)
-            elif state["counts"].get(key) != value:
-                marker = _marker(state, end=at, scan=at)
-            else:
-                continue
-            if not uploaded:
-                state["baselines"].pop(key, None)
-            for scope in scopes:
-                scope[key] = marker
-    _apply_items(state["counts"], items, not batch)
-    state.pop("previous", None)
-    state["batch"] = None
+        _apply_items(state["counts"], items, True)
+        if not state["cloud"]:
+            _reconcile(root, state, dict.fromkeys(items, _timestamp(record["effective_at"])))

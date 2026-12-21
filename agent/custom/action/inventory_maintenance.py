@@ -209,10 +209,10 @@ def outcome(context, config, state, node):
         if n < state["wanted"] and context.get_hit_count(RED):
             state["exhausted"] = True
     elif node == "库存保持-结算未确认":
-        inventory.abort_sweep(REPO_ROOT, state)
+        inventory.finish_sweep(REPO_ROOT, state)
         raise RuntimeError("扫荡结算或记账未确认，停止重试，需用新盘点核对")
     else:
-        inventory.abort_sweep(REPO_ROOT, state, rejected=node in ("库存保持-体力不足", "库存保持-次数用完"))
+        inventory.finish_sweep(REPO_ROOT, state, confirmed=node in ("库存保持-体力不足", "库存保持-次数用完"))
         if node == "库存保持-关卡不可扫":
             state["locked"].setdefault(label, []).append(state["stage"])
         elif node == "库存保持-体力不足":

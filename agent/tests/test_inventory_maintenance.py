@@ -423,6 +423,36 @@ class MaintenanceTests(unittest.TestCase):
             self.run_task()
         self.assertEqual(self.game.submitted, [3, 3])
 
+    def test_local_sweeps_are_independent_for_two_codes_on_the_same_device(self):
+        self.game.auth["inventory_report_filename"] = ""
+        context = SimpleNamespace(tasker=SimpleNamespace(controller=SimpleNamespace(uuid="test-device")))
+        for token, counts in (("first", DEFICIT), ("second", {**WIND, "cuishan": 400})):
+            settings = inv.UploadSettings(inv.LOCAL_ONLY_MODE, token, BASE_URL)
+            inv.save_inventory_report(
+                context, settings, self.root / "StockReport.txt", stock(counts, OLD.isoformat()), inv.LOCAL_ONLY_MODE
+            )
+        for token in ("first", "second", "first", "second"):
+            self.game.auth["token"] = token
+            inv._recent_reports.cache_clear()
+            self.run_task()
+        self.assertEqual(self.game.submitted, [3, 5])
+        self.assertFalse(self.game.scans)
+
+    def test_unconfirmed_sweep_only_blocks_its_own_code(self):
+        context, state = self.read_stock(local=True)
+        inv.begin_sweep(context, self.root, state, ["a"])
+        inv.finish_sweep(self.root, state)
+        self.assertNotIn("a", self.read_stock(local=True)[1]["counts"])
+        self.assertEqual(self.read_stock(token="second", local=True)[1]["counts"], {"a": 5, "b": 4})
+        self.assertNotIn("a", self.read_stock(local=True)[1]["counts"])
+
+    def test_unconfirmed_tokenless_sweep_survives_adding_a_code(self):
+        context, state = self.read_stock(token="", local=True)
+        inv.begin_sweep(context, self.root, state, ["a"])
+        inv.finish_sweep(self.root, state)
+        self.assertNotIn("a", self.read_stock()[1]["counts"])
+        self.assertIn("a", self.read_stock(age=time.time() + 1)[1]["counts"])
+
     def test_first_offline_run_reads_only_reports_scoped_to_current_code(self):
         self.game.auth.update(token="mine", inventory_report_filename="")
         for token, expected in ((None, []), ("other", []), ("mine", [3])):
@@ -533,7 +563,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.game.submitted, [1, 5])
         self.assertEqual(self.game.stages, ["四", "十二"])
 
-    def read_stock(self, device="one", token="first", user="alice", server=BASE_URL, age=None, local=False, ids=()):
+    def read_stock(self, device="one", token="first", user="alice", server=BASE_URL, age=None, local=False):
         auth = {"mode": inv.LOCAL_ONLY_MODE if local else inv.AUTO_UPLOAD_MODE, "token": token, "base_url": server}
         context = SimpleNamespace(
             tasker=SimpleNamespace(controller=SimpleNamespace(uuid=device)), get_node_data=lambda _: {"attach": auth}
@@ -543,7 +573,7 @@ class MaintenanceTests(unittest.TestCase):
         with (
             patch.object(inv, "get_bound_account", return_value=ACCOUNT),
             patch.object(inv, "_cloud_inventory", return_value=(*stock, user)),
-            patch.object(inv, "_local_inventory", return_value=(*stock, set(ids))),
+            patch.object(inv, "_local_inventory", return_value=stock),
         ):
             return context, inv.get_current_inventory(context, self.root, {"a": "a", "b": "b"})
 
@@ -562,7 +592,6 @@ class MaintenanceTests(unittest.TestCase):
         context, state = self.read_stock()
         for i, items in enumerate(["a", "ab"]):
             batch = inv.begin_sweep(context, self.root, state, items)
-            during = time.time()
             rid = "myshare:" + batch["id"]
             record = {
                 "record_id": rid,
@@ -572,17 +601,34 @@ class MaintenanceTests(unittest.TestCase):
             }
             inv.apply_inventory_result(self.root, state, [record], uploaded=bool(i))
         self.assertEqual(state["counts"], {"a": 19, "b": 11})
-        for cloud, at, ids, want in [
-            (True, OLD.timestamp(), set(), {"b": 4}),
-            (True, during, set(), {}),
-            (False, OLD.timestamp(), set(), {}),
-            (False, OLD.timestamp(), {(rid, "a"), (rid, "b")}, {"a": 5, "b": 4}),
-            (False, OLD.timestamp(), {(rid, "a")}, {"a": 5}),
-            (False, OLD.timestamp() - 1, {(rid, "a")}, {}),
-            (True, time.time() + 1, set(), {"a": 5, "b": 4}),
-        ]:
-            _, current = self.read_stock(age=at, local=not cloud, ids=ids)
-            self.assertEqual(current["counts"], want)
+        self.assertEqual(self.read_stock()[1]["counts"], {"b": 4})
+        self.assertEqual(self.read_stock(age=time.time() + 1)[1]["counts"], {"a": 5, "b": 4})
+
+    def test_local_scan_cannot_make_stale_cloud_stock_trustworthy(self):
+        context, state = self.read_stock()
+        inv.begin_sweep(context, self.root, state, ["a"])
+        inv.finish_sweep(self.root, state)
+        fresh = time.time() + 1
+        self.assertIn("a", self.read_stock(local=True, age=fresh)[1]["counts"])
+        self.assertNotIn("a", self.read_stock()[1]["counts"])
+        self.assertIn("a", self.read_stock(age=fresh)[1]["counts"])
+
+    def test_only_unconfirmed_sweeps_leave_pending_items(self):
+        path = self.root / "data/inventory-maintenance/pending.json"
+        snapshot(self.path)
+        self.run_task()
+        self.assertFalse(json.loads(path.read_text("utf8")) if path.exists() else {})
+        context, state = self.read_stock(local=True)
+        batch = inv.begin_sweep(context, self.root, state, ["a", "b"])
+        inv.finish_sweep(self.root, state)
+        self.assertEqual(list(json.loads(path.read_text("utf8"))), [batch["id"]])
+        at = datetime.now(timezone.utc) + timedelta(seconds=1)
+        inv.apply_inventory_result(self.root, state, stock({"a": 9}, at.isoformat())["records"])
+        self.assertEqual(state["counts"], {"a": 9})
+        self.assertEqual(json.loads(path.read_text("utf8"))[batch["id"]]["items"], ["b"])
+        inv.apply_inventory_result(self.root, state, stock({"b": 3}, at.isoformat())["records"])
+        self.assertEqual(state["counts"], {"a": 9, "b": 3})
+        self.assertFalse(json.loads(path.read_text("utf8")))
 
     def test_parallel_plan_and_interrupted_submission(self):
         context, first = self.read_stock()
