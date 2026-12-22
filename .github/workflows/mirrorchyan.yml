@@ -2,10 +2,31 @@ name: mirrorchyan
 
 on:
   workflow_dispatch:
+    inputs:
+      win_x86_64:
+        description: Upload Windows x86_64
+        type: boolean
+        default: true
+      macos_aarch64:
+        description: Upload macOS ARM64
+        type: boolean
+        default: true
+      linux_x86_64:
+        description: Upload Linux x86_64
+        type: boolean
+        default: true
+      linux_aarch64:
+        description: Upload Linux ARM64
+        type: boolean
+        default: true
+      resource:
+        description: Upload legacy resources
+        type: boolean
+        default: true
 
 jobs:
   mirrorchyan:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -19,6 +40,7 @@ jobs:
 
     steps:
       - uses: MirrorChyan/uploading-action@v1
+        if: inputs[format('{0}_{1}', matrix.os, matrix.arch)]
         with:
           filetype: latest-release
           filename: ${{ matrix.os == 'win' && format('MaaYuan-{0}-{1}-*.zip', matrix.os, matrix.arch) || format('MaaYuan-{0}-{1}-*.tar.gz', matrix.os, matrix.arch) }}
@@ -33,7 +55,8 @@ jobs:
 
   # 仍上传通用资源，兼容老版本
   mirrorchyan_resource:
-    runs-on: macos-latest
+    if: inputs.resource
+    runs-on: ubuntu-latest
     steps:
       - id: uploading
         uses: MirrorChyan/uploading-action@v1
