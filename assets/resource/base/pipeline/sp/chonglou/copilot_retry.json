@@ -1,0 +1,114 @@
+{
+  "重楼抄作业-战败确认": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "yecheng/fail.png",
+        "roi": [445, 529, 151, 150]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [301, 1114, 114, 40]
+      }
+    },
+    "focus": "重楼·关闭战败结算",
+    "post_delay": 2000,
+    "timeout": 8000,
+    "next": ["重楼抄作业-抄作业再次挑战"],
+    "on_error": ["重楼抄作业-停止"]
+  },
+  "重楼抄作业-重进当前战斗": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": "再次挑战",
+        "roi": [428, 800, 129, 91],
+        "replace": [["戰", "战"]]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [-120, -70, 0, 0]
+      }
+    },
+    "focus": "重楼·抄作业再次挑战",
+    "post_delay": 2000,
+    "timeout": 8000,
+    "next": [
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白",
+      "[JumpBack]重楼事件-处理奖励弹窗",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-空白处关闭",
+      "抄作业准备开始战斗",
+      "重楼抄作业-抄作业再次挑战"
+    ],
+    "on_error": ["重楼抄作业-停止"]
+  },
+  "重楼抄作业-抄作业再次挑战": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "chonglou/now.png",
+        "roi": [18, 232, 680, 681],
+        "green_mask": true,
+        "threshold": 0.8
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target_offset": [-40, 15, 0, 0]
+      }
+    },
+    "focus": "重楼·抄作业再次挑战",
+    "post_delay": 2000,
+    "timeout": 8000,
+    "next": [
+      "[JumpBack]重楼事件-检测对话",
+      "[JumpBack]重楼事件-跳过旁白",
+      "[JumpBack]重楼事件-处理奖励弹窗",
+      "[JumpBack]重楼事件-激活著录强化",
+      "[JumpBack]重楼事件-空白处关闭",
+      "抄作业准备开始战斗"
+    ],
+    "on_error": ["重楼抄作业-抄作业再次挑战", "重楼抄作业-停止"]
+  },
+  "重楼抄作业-检查战斗结果": {
+    "recognition": { "type": "DirectHit", "param": {} },
+    "action": { "type": "DoNothing", "param": {} },
+    "next": ["重楼事件-战斗胜利", "重楼事件-战斗胜利2", "重楼抄作业-战败停止"],
+    "timeout": 4000,
+    "on_error": ["重楼抄作业-停止"]
+  },
+  "重楼抄作业-战败停止": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": "yecheng/fail.png",
+        "roi": [445, 529, 151, 150]
+      }
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": "[color:Red]重楼·抄作业后仍战败，停止任务[/color]",
+    "next": ["stop"]
+  },
+  "重楼抄作业-停止": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {}
+    },
+    "action": {
+      "type": "DoNothing",
+      "param": {}
+    },
+    "focus": "[color:Red]抄作业再次挑战[/color]",
+    "next": ["stop"]
+  }
+}
