@@ -121,6 +121,7 @@ StyleCopReport.xml
 *.ilk
 *.meta
 agent/operators.remote.json
+agent/achievements.*.remote.json
 agent/operators.remote.json.tmp
 agent/xinzhi-cache/
 *.obj
