@@ -197,7 +197,7 @@
           "index_path": "agent/bag-agent-index.npz",
           "inventory_report_path": "StockReport.txt",
           "roi": [34, 245, 672, 940],
-          "top_k": 20,
+          "heart_detail_threshold": 0.7,
           "match_threshold": 0.9,
           "match_low_threshold": 0.8,
           "match_min_margin": 0.08,
@@ -255,7 +255,6 @@
           "debug_image_path": "tools/analytics/debug/shouchun-debug-1.png",
           "layout_mode": "auto",
           "roi": [33, 400, 655, 650],
-          "count_max_digits": 2,
           "acquisition_channel": "派遣-寿春"
         }
       }

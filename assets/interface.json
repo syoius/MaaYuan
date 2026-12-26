@@ -1180,7 +1180,6 @@
                   "custom_action": "PagedItemRecognition",
                   "custom_action_param": {
                     "roi": [33, 400, 655, 700],
-                    "count_max_digits": 2,
                     "match_threshold": 0.9,
                     "match_low_threshold": 0.85,
                     "match_min_margin": 0.08,
@@ -1199,7 +1198,6 @@
                   "custom_action": "PagedItemRecognition",
                   "custom_action_param": {
                     "roi": [33, 400, 655, 700],
-                    "count_max_digits": 2,
                     "match_threshold": 0.9,
                     "match_low_threshold": 0.85,
                     "match_min_margin": 0.08,

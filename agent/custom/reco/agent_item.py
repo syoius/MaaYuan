@@ -9,6 +9,7 @@ import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Optional
 
@@ -25,6 +26,8 @@ DEFAULT_INDEX_PATH = REPO_ROOT / "agent" / "dispatch-reward-index.npz"
 DEFAULT_DIGIT_INDEX_PATH = REPO_ROOT / "agent" / "agent-item-digit-index.npz"
 DEFAULT_RECORD_PATH = REPO_ROOT / "AgentItemReport.csv"
 COUNT_OCR_NODE = "AgentItemCountOCR_Internal"
+DEFAULT_COUNT_FALLBACKS = (170, 175)
+DISPATCH_SOFT_THRESHOLD = 155
 CSV_FIELDS = [
     "timestamp",
     "invocation_id",
@@ -87,6 +90,14 @@ class AgentIndex:
     variants: tuple[tuple[float, np.ndarray], ...]
     feature_size: tuple[int, int]
     refine_groups: tuple[RefineGroup, ...]
+
+    @cached_property
+    def half_templates(self) -> tuple[tuple[np.ndarray, ...], ...]:
+        # 补充索引合并后会生成新实例，缩略模板随实例更新。
+        return tuple(
+            tuple(cv2.resize(t, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA) for t in templates)
+            for _, templates in self.variants
+        )
 
 
 @dataclass(frozen=True)
@@ -486,6 +497,19 @@ def _top_indices(scores: np.ndarray, count: int) -> np.ndarray:
     return partition[np.argsort(scores[partition])[::-1]]
 
 
+def _heart_candidates(patch: np.ndarray, index: AgentIndex) -> list[int]:
+    half = cv2.resize(patch, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    scores = np.full(len(index.agent_ids), -1., np.float32)
+    for templates in index.half_templates:
+        if not templates or half.shape[0] < templates[0].shape[0] or half.shape[1] < templates[0].shape[1]:
+            continue
+        for i, template in enumerate(templates):
+            peak = cv2.minMaxLoc(cv2.matchTemplate(half, template, cv2.TM_CCOEFF_NORMED))[1]
+            if peak > scores[i]:
+                scores[i] = peak
+    return _top_indices(scores, 14).tolist()
+
+
 def _match_rejection_reason(
     match_score: float,
     match_margin: Optional[float],
@@ -556,16 +580,7 @@ def recognize_agent_in_cell(
 
     if coarse_scores is None:
         return None, {"reason": "feature-box-out-of-range"}
-    top_k = int(params.get("top_k", 5))
-    candidates = [int(value) for value in _top_indices(coarse_scores, top_k)]
-    candidate_set = set(candidates)
-    for group in index.refine_groups:
-        if group.expand_candidates and candidate_set.intersection(group.member_indices):
-            for member in group.member_indices:
-                if member not in candidate_set:
-                    candidates.append(member)
-                    candidate_set.add(member)
-
+    heart = params.get("snapshot_list") == "tab3-2" and index.entity_type == "agent"
     match_box = _relative_rect(
         center,
         params.get("match_search_box", [-41, -38, 82, 71]),
@@ -580,29 +595,47 @@ def recognize_agent_in_cell(
     best_by_candidate: dict[
         int, tuple[float, int, float, tuple[int, int], tuple[int, int]]
     ] = {}
-    for candidate in candidates:
-        candidate_index = int(candidate)
-        for scale, templates in index.variants:
-            template = templates[candidate_index]
-            if (
-                search.shape[0] < template.shape[0]
-                or search.shape[1] < template.shape[1]
-            ):
-                continue
-            matched = cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED)
-            _, score, _, location = cv2.minMaxLoc(matched)
-            current = (
-                float(score),
-                candidate_index,
-                float(scale),
-                (int(location[0]), int(location[1])),
-                (template.shape[1], template.shape[0]),
-            )
-            previous = best_by_candidate.get(candidate_index)
-            if previous is None or current[0] > previous[0]:
-                best_by_candidate[candidate_index] = current
-            if best is None or current[0] > best[0]:
-                best = current
+    best_patch, best_factor = search, 1.0
+
+    def match_at_scale(patch, factor):
+        nonlocal best, best_patch, best_factor
+        if heart:
+            candidates = _heart_candidates(patch, index)
+        else:
+            candidates = _top_indices(coarse_scores, int(params.get("top_k", 5))).tolist()
+        candidate_set = set(candidates)
+        for group in index.refine_groups:
+            if group.expand_candidates and candidate_set.intersection(group.member_indices):
+                for member in group.member_indices:
+                    if member not in candidate_set:
+                        candidates.append(member)
+                        candidate_set.add(member)
+        for candidate in candidates:
+            for scale, templates in index.variants:
+                height, width = templates.shape[1:3]
+                if patch.shape[0] < height or patch.shape[1] < width:
+                    continue
+                matched = cv2.matchTemplate(patch, templates[candidate], cv2.TM_CCOEFF_NORMED)
+                _, score, _, location = cv2.minMaxLoc(matched)
+                current = (score, candidate, scale / factor, location, (width, height))
+                previous = best_by_candidate.get(candidate)
+                if previous is None or score > previous[0]:
+                    best_by_candidate[candidate] = current
+                if best is None or score > best[0]:
+                    best = current
+                    best_patch, best_factor = patch, factor
+
+    match_at_scale(search, 1.0)
+    if heart and best is not None and best[0] >= .60:
+        # 每档缩放独立粗排，同一密探只取最高精匹配分数。
+        runner = max((m[0] for i, m in best_by_candidate.items() if i != best[1]), default=None)
+        margin = best[0] - runner if runner is not None else None
+        if _match_rejection_reason(best[0], margin, params):
+            pivot = (center[0] - match_box[0], center[1] - match_box[1])
+            for factor in (.95, 1.05):
+                transform = cv2.getRotationMatrix2D(pivot, 0, factor)
+                patch = cv2.warpAffine(search, transform, match_box[2:], borderMode=cv2.BORDER_REPLICATE)
+                match_at_scale(patch, factor)
 
     if best is None:
         return None, {"reason": "no-template-fit"}
@@ -840,6 +873,14 @@ def recognize_agent_in_cell(
         "refine_score": refine_score,
         "refine_margin": refine_margin,
     }
+    if heart and coarse_score < float(params.get("coarse_threshold", 0.0)):
+        # 水平偏移也会使初始灰度特征失效，在精匹配位置复核。
+        x = location[0] + (template_size[0] - index.feature_size[0]) // 2
+        y = location[1] + (template_size[1] - index.feature_size[1]) // 2
+        feature = _crop(best_patch, (x, y, *index.feature_size))
+        if feature.shape[:2] == index.feature_size[::-1] and np.ptp(cv2.cvtColor(feature, cv2.COLOR_BGR2GRAY)):
+            aligned = _normalized_gray_feature(feature, index.feature_size)
+            coarse_score = diagnostics["coarse_score"] = float(aligned @ index.features[best_index])
     if coarse_score < float(params.get("coarse_threshold", 0.0)):
         diagnostics["reason"] = "coarse-score-below-threshold"
         return None, diagnostics
@@ -882,6 +923,14 @@ def recognize_agent_in_cell(
         float(absolute_match_box[0] + template_feature_x - feature_rect[0]),
         float(absolute_match_box[1] + template_feature_y - feature_rect[1]),
     )
+    if best_factor != 1:
+        ratio = 1 / best_factor
+        item_center = tuple(round(c + (p - c) * ratio) for c, p in zip(center, item_center))
+        absolute_match_box = (
+            round(center[0] + (absolute_match_box[0] - center[0]) * ratio),
+            round(center[1] + (absolute_match_box[1] - center[1]) * ratio),
+            round(template_size[0] * ratio), round(template_size[1] * ratio),
+        )
     diagnostics["coarse_feature_y_offset"] = int(coarse_offsets[best_index])
     diagnostics["item_center"] = list(item_center)
     return (
@@ -1287,7 +1336,7 @@ def recognize_count(
             })
         result = primary_result
 
-        fallback_value = params.get("count_binary_fallback_thresholds", [170, 175])
+        fallback_value = params.get("count_binary_fallback_thresholds", DEFAULT_COUNT_FALLBACKS)
         if not isinstance(fallback_value, (list, tuple)):
             raise ValueError("count_binary_fallback_thresholds 必须是整数数组")
         attempted = {primary_threshold}
@@ -1368,19 +1417,8 @@ def _run_bag_count_ocr(context: Context, image: np.ndarray, node: str) -> tuple[
     return max(candidates, key=lambda value: value[1]) if candidates else (None, 0.0, "")
 
 
-def recognize_bag_count(
-    context: Context | None, image: np.ndarray, matched: AgentMatch,
-    params: dict, readings: list[dict],
-) -> tuple[int | None, float, str, tuple[int, int, int, int]]:
-    """Two colour OCR crops must agree; any template disagreement requires detail confirmation."""
-    template_params = {**params, "count_mode": "digit_template"}
-    template_readings: list[dict] = []
-    template, _, _, box = recognize_count(
-        context, image, matched.item_center, template_params, readings=template_readings,
-    )
-    if context is None or _clip_rect(box, image) != box:
-        readings.extend(template_readings)
-        return None, 0.0, "", box
+def _read_count_crops(context: Context, image: np.ndarray, box: tuple[int, int, int, int],
+                      readings: list[dict], template: int | None) -> list[tuple[int | None, float, str]]:
     crop = _crop(image, box)
     results = []
     for node, rect, source in (
@@ -1397,9 +1435,56 @@ def recognize_bag_count(
         results.append(result)
         readings.append(dict(count=result[0], score=result[1], raw=result[2], source=source,
                              count_box=(box[0]+x, box[1]+y, width, height), _template_count=template))
+    return results
+
+
+def recognize_bag_count(
+    context: Context | None, image: np.ndarray, matched: AgentMatch,
+    params: dict, readings: list[dict],
+) -> tuple[int | None, float, str, tuple[int, int, int, int]]:
+    """原投票为空时，笔画与最终模板一致即可补票，否则须有读数支持且与 OCR 无冲突。"""
+    template_params = {**params, "count_mode": "digit_template"}
+    template_readings: list[dict] = []
+    template, _, _, box = recognize_count(
+        context, image, matched.item_center, template_params, readings=template_readings,
+    )
+    if context is None or _clip_rect(box, image) != box:
+        readings.extend(template_readings)
+        return None, 0.0, "", box
+    results = _read_count_crops(context, image, box, readings, template)
     readings.extend(template_readings)
     count = _bag_count_vote(results[0][0], results[1][0], template)
+    if count is None:
+        from custom.reco.bag_digits import read_count
+
+        window = _relative_rect(matched.item_center, (-22, 25, 72, 27), "count_box")
+        if _clip_rect(window, image) == window:
+            ncc = read_count(_crop(image, window))
+            readings[0]["_ncc_count"] = ncc
+            ocr_counts = (results[0][0], results[1][0])
+            if ncc and (
+                template == ncc
+                or (all(n in (None, ncc) for n in ocr_counts)
+                    and (ncc in ocr_counts or any(r["count"] == ncc for r in template_readings)))
+            ):
+                count = ncc
     return count, min(result[1] for result in results), str(count) if count is not None else "", box
+
+
+def confirm_dispatch_count(
+    context: Context | None, image: np.ndarray, box: tuple[int, int, int, int],
+    readings: list[dict], template: int | None, candidates: set[int],
+) -> tuple[int | None, float, str, tuple[int, int, int, int]]:
+    """Use colour OCR only to confirm a positive value proposed by a digit template."""
+    if not candidates or context is None or _clip_rect(box, image) != box:
+        return None, 0.0, "", box
+    crops = _read_count_crops(context, image, box, readings, template)
+    count = crops[0][0]
+    score = min(crop[1] for crop in crops)
+    if (count not in candidates or score < .90
+            or any(value != count or raw != str(count) for value, _, raw in crops)):
+        return None, 0.0, "", box
+    return count, score, str(count), box
 
 
 def _cell_boxes(
@@ -1654,11 +1739,14 @@ def recognize_item_grid(
     params: dict,
     context: Context | None,
     layout_cells: list[LayoutCell] | None = None,
+    *, review_dispatch: bool = False,
 ) -> tuple[list[dict], list[dict]]:
     min_roi_bottom_distance = float(params.get("count_min_roi_bottom_distance", 0))
     if not math.isfinite(min_roi_bottom_distance) or min_roi_bottom_distance < 0:
         raise ValueError("count_min_roi_bottom_distance 必须是非负有限数")
     roi_bottom = roi[1] + roi[3]
+    if review_dispatch and "count_binary_fallback_thresholds" not in params:
+        params = dict(params, count_binary_fallback_thresholds=(*DEFAULT_COUNT_FALLBACKS, DISPATCH_SOFT_THRESHOLD))
     recognized: list[dict] = []
     rejected: list[dict] = []
     cells = layout_cells if layout_cells is not None else _fixed_layout_cells(roi, grid)
@@ -1728,6 +1816,36 @@ def recognize_item_grid(
                 count, count_score, count_raw, count_box = recognize_count(
                     context, image, matched.item_center, params, readings=count_readings,
                 )
+                if review_dispatch and count_readings:
+                    candidates = {r["count"] for r in count_readings
+                                  if r["count"] is not None and r["count"] > 0}
+                    # Keep an unopposed original fallback, especially thin 1s that OCR often misses.
+                    supported = count in candidates and any(
+                        r["count"] == count
+                        and (r["source"] == "primary" or r["threshold"] != DISPATCH_SOFT_THRESHOLD)
+                        for r in count_readings
+                    )
+                    if candidates and (len(candidates) > 1 or not supported):
+                        count, count_score, count_raw, count_box = confirm_dispatch_count(
+                            context, image, count_box, count_readings, count, candidates,
+                        )
+            if review_dispatch:
+                from custom.reco.bag_digits import read_count
+
+                window = _relative_rect(matched.item_center, (-4, 26, 58, 27), "count_box")
+                if _clip_rect(window, image) == window:
+                    stroke = read_count(_crop(image, window))
+                    if stroke is not None and stroke != count:
+                        # 笔画匹配只返回数量，没有可沿用的置信分数。
+                        count_readings.append(dict(count=stroke, score=0.0, raw=str(stroke),
+                                                   source="stroke", count_box=window))
+                        if count is None or count < 1:
+                            count, count_score, count_raw, count_box = stroke, 0.0, str(stroke), window
+                        else:
+                            # 读数冲突时只允许 OCR 确认笔画读数。
+                            count, count_score, count_raw, count_box = confirm_dispatch_count(
+                                context, image, count_box, count_readings, count, {stroke},
+                            )
             min_count = max(0, int(params.get("count_min_value", 1)))
             if bool(params.get("count_required", True)) and (
                 count is None or count < min_count
