@@ -52,6 +52,8 @@ python tools\analytics\build_dispatch_reward_index.py
 - `build_dispatch_reward_index.py`：按 `dispatch-reward-index.json` 一键生成派遣密探/道具混合索引。
 - `build_bag_item_index.py`：根据 `agent/items.json` 递归校验并生成普通道具索引。
 - `build_agent_item_digit_index.py`：从已确认截图生成轻量的 `0–9` 数字字形索引。
+- `build_bag_count_digit_index.py`：生成背包与派遣奖励数量识别使用的 `agent/bag-count-digits.npz`。
+- `bag-count-digits/`：按字号分为 `h13` 至 `h20` 八组，每组包含 `0.png` 至 `9.png` 十张灰度模板。
 - `bag-templates/`：以 `operator id` 命名的密探 `*-bag.png` 原模板。
 - `../../agent/custom/reco/agent_item.py`：运行时 Custom Recognition。
 - `../../assets/resource/base/pipeline/shouchun_reward.json`：single 和 batch 调用示例。
@@ -214,7 +216,7 @@ python tools\analytics\build_bag_item_index.py
 
 同一优先级内按行、列处理。点击日志附从 1 开始的行列号 `cell=R…C…`。标注图显示格子位置、状态、候选和分数，详情处理结束后刷新。陈纪和张仲景的列表及详情名字、数量与一致性写入调试日志和本地 `collected.json` 的 `heart_checks`，不可比较时为 `null`。本地 `unresolved` 区分 `icon_unresolved`（密探未确认）和 `count_unresolved`（数量未确认）。图标问题通过标注和日志保留，数量诊断仍沿用原有字段和配额。
 
-两路 OCR 一致且原数字模板没有反对时，保留原投票。原投票为空时，背包三个分区都使用 `agent/bag-count-digits.npz` 匹配白色笔画。读取窗口相对匹配后的物品中心为 `[-22, 25, 72, 27]`，超出画面时不读。笔画读数与数字模板的最终结果一致时，即使 OCR 读数不同也采用该数量。否则，笔画读数须与至少一路 OCR 或任一阈值的数字模板读数相同，且两路 OCR 各自为空或与笔画读数相同。读数记录中的 `_ncc_count` 单独保存，翻页仍只用原 `_template_count` 对齐。普通心纸优先合并重叠页读数，必要时原地补拍最多两帧，仍无法确认才核对详情。
+两路 OCR 一致且原数字模板没有反对时，保留原投票。原投票为空时，背包三个分区都使用 `agent/bag-count-digits.npz` 匹配白色笔画。更新数字模板后，在项目根目录运行 `python tools\analytics\build_bag_count_digit_index.py` 重新生成该索引。读取窗口相对匹配后的物品中心为 `[-22, 25, 72, 27]`，超出画面时不读。笔画读数与数字模板的最终结果一致时，即使 OCR 读数不同也采用该数量。否则，笔画读数须与至少一路 OCR 或任一阈值的数字模板读数相同，且两路 OCR 各自为空或与笔画读数相同。读数记录中的 `_ncc_count` 单独保存，翻页仍只用原 `_template_count` 对齐。普通心纸优先合并重叠页读数，必要时原地补拍最多两帧，仍无法确认才核对详情。
 
 用户日志显示当前录入分类（背包物品、养成材料、密探心纸）、正在核对的物品、核对成功的“物品名 × 数量”，以及分类识别结束的种类数和同步结果。投票读数、一致性、逐页技术统计及可疑读数只写入本地调试日志。扫描结束后仍无法确认数量的物品，用户日志统一提示“已跳过并保留原库存”；诊断上报和最终库存上报不受影响。
 
