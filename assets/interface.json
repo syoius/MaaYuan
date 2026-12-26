@@ -10281,6 +10281,7 @@
           "name": "自动识别背包",
           "description": "自动识别背包中的道具数量并将统计报告保存到 MaaYuan 文件夹内，可选自动同步到YuanHub - 库存追踪（道具统计·智能记账）。",
           "option": [
+            "不识别升级材料",
             "不识别心纸",
             "同步到YuanHub",
             "背包识别诊断",
@@ -10299,6 +10300,28 @@
           "pipeline_override": {
             "百宝箱启动": {
               "next": ["星石采集启动"]
+            }
+          }
+        }
+      ]
+    },
+    "不识别升级材料": {
+      "type": "switch",
+      "description": "开启后跳过养成页的酒、金锁、兵书等升级材料，只扫描符传、天机符传、鸟食、白金币和密探心纸，节省时间。未扫描的材料在 YuanHub 保留上次的数量。",
+      "default_case": "No",
+      "cases": [
+        {
+          "name": "No",
+          "pipeline_override": {}
+        },
+        {
+          "name": "Yes",
+          "pipeline_override": {
+            "背包识别-已在养成页-道具": {
+              "action": {
+                "type": "DoNothing",
+                "param": {}
+              }
             }
           }
         }
