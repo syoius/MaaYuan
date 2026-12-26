@@ -273,6 +273,47 @@
       "option": ["修为历练类别", "修为历练级别", "修为历练次数"]
     },
     {
+      "name": "库存保持",
+      "label": "📦 库存保持",
+      "entry": "库存保持启动",
+      "default_check": false,
+      "description": "修为每套可供一名密探从修为 1 升至 17，经验每人份可供一名密探从 1 级升至 100 级。每组每轮最多扫荡 6 次。",
+      "option": [
+        "库存保持-库存来源",
+        "库存保持-允许识别背包",
+        "库存保持-风火修为",
+        "库存保持-地水修为",
+        "库存保持-阴阳修为",
+        "库存保持-经验历练"
+      ],
+      "pipeline_override": {
+        "背包识别-已在物品页": {"action": {"type": "DoNothing", "param": {}}},
+        "背包识别-已在养成页-道具": {"next": ["库存保持-返回"], "on_error": ["库存保持-返回"]},
+        "选择你的修为历练": {"timeout": 5000, "on_error": ["库存保持-未开放"]},
+        "选择你的经验历练": {"timeout": 5000, "on_error": ["库存保持-未开放"]},
+        "进入你的风火历练": {"timeout": 5000, "on_error": ["库存保持-关卡不可扫"]},
+        "进入你的地水历练": {"timeout": 5000, "on_error": ["库存保持-关卡不可扫"]},
+        "进入你的阴阳历练": {"timeout": 5000, "on_error": ["库存保持-关卡不可扫"]},
+        "进入你的经验历练": {"timeout": 5000, "on_error": ["库存保持-关卡不可扫"]},
+        "找到修为历练具体层数": {"timeout": 5000, "on_error": ["库存保持-关卡不可扫"]},
+        "找到经验历练具体层数": {"timeout": 5000, "on_error": ["库存保持-关卡不可扫"]},
+        "下滑-密探列表-两行": {"max_hit": 6},
+        "历练扫荡-自适应次数检测": {"next": ["历练扫荡-读取实际次数"], "on_error": []},
+        "历练扫荡-读取实际次数": {"max_hit": 20, "timeout": 3500},
+        "历练扫荡-检测行动力是否充足": {"next": ["历练扫荡-读取实际次数"], "on_error": []},
+        "历练扫荡-实际次数1": {"recognition": {"param": {"expected": "^1$"}}, "next": ["库存保持-准备提交"]},
+        "历练扫荡-实际次数2": {"recognition": {"param": {"expected": "^2$"}}, "next": ["库存保持-准备提交"]},
+        "历练扫荡-实际次数3": {"recognition": {"param": {"expected": "^3$"}}, "next": ["库存保持-准备提交"]},
+        "历练扫荡-实际次数4": {"recognition": {"param": {"expected": "^4$"}}, "next": ["库存保持-准备提交"]},
+        "历练扫荡-实际次数5": {"recognition": {"param": {"expected": "^5$"}}, "next": ["库存保持-准备提交"]},
+        "历练扫荡-实际次数6": {"recognition": {"param": {"expected": "^6$"}}, "next": ["库存保持-准备提交"]},
+        "点击开始历练扫荡": {"next": ["体力不足check", "历练次数不足check", "历练扫荡-固定奖励上报"], "timeout": 12000, "on_error": ["库存保持-结算未确认"]},
+        "历练扫荡-固定奖励上报": {"next": ["库存保持-已结算"], "on_error": ["库存保持-结算未确认"]},
+        "历练次数不足check": {"next": ["库存保持-次数用完"]},
+        "体力不足check": {"next": ["库存保持-体力不足"]}
+      }
+    },
+    {
       "name": "🗡 白鹄扫荡",
       "entry": "白鹄扫荡启动",
       "default_check": true
@@ -3139,6 +3180,116 @@
         }
       ]
     },
+    "库存保持-库存来源": {
+      "type": "select",
+      "label": "库存来源",
+      "default_case": "本地库存报告",
+      "cases": [
+        {
+          "name": "本地库存报告",
+          "option": ["保存到指定文件"],
+          "pipeline_override": {
+            "在线上传认证": { "attach": { "mode": "仅保存到本地" } }
+          }
+        },
+        {
+          "name": "YuanHub 云库存",
+          "description": "使用主界面的 YuanHub 连接码读取库存并同步扫荡掉落。需要「查看当前库存」和「导入并更新库存」权限。",
+          "pipeline_override": {
+            "在线上传认证": { "attach": { "mode": "自动上报" } }
+          }
+        }
+      ]
+    },
+    "库存保持-允许识别背包": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "读不到所选资源的库存时，允许识别背包",
+      "cases": [
+        { "name": "No", "pipeline_override": { "库存保持启动": { "attach": { "scan_if_missing": false } } } },
+        { "name": "Yes", "pipeline_override": { "库存保持启动": { "attach": { "scan_if_missing": true } } } }
+      ]
+    },
+    "库存保持-风火修为": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "风火修为",
+      "icon": "./resource/data/inventory-icons/cuishan.png",
+      "cases": [
+        { "name": "No", "option": ["库存保持-风火套数"] },
+        { "name": "Yes", "option": ["库存保持-风火套数"], "pipeline_override": { "库存保持启动": { "attach": { "wind_fire_enabled": true } } } }
+      ]
+    },
+    "库存保持-风火套数": {
+      "type": "select",
+      "label": "套数",
+      "default_case": "1 套",
+      "cases": [
+        { "name": "1 套", "pipeline_override": { "库存保持启动": { "attach": { "wind_fire_sets": 1 } } } },
+        { "name": "2 套", "pipeline_override": { "库存保持启动": { "attach": { "wind_fire_sets": 2 } } } },
+        { "name": "3 套", "pipeline_override": { "库存保持启动": { "attach": { "wind_fire_sets": 3 } } } }
+      ]
+    },
+    "库存保持-地水修为": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "地水修为",
+      "icon": "./resource/data/inventory-icons/zhuojiu.png",
+      "cases": [
+        { "name": "No", "option": ["库存保持-地水套数"] },
+        { "name": "Yes", "option": ["库存保持-地水套数"], "pipeline_override": { "库存保持启动": { "attach": { "earth_water_enabled": true } } } }
+      ]
+    },
+    "库存保持-地水套数": {
+      "type": "select",
+      "label": "套数",
+      "default_case": "1 套",
+      "cases": [
+        { "name": "1 套", "pipeline_override": { "库存保持启动": { "attach": { "earth_water_sets": 1 } } } },
+        { "name": "2 套", "pipeline_override": { "库存保持启动": { "attach": { "earth_water_sets": 2 } } } },
+        { "name": "3 套", "pipeline_override": { "库存保持启动": { "attach": { "earth_water_sets": 3 } } } }
+      ]
+    },
+    "库存保持-阴阳修为": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "阴阳修为",
+      "icon": "./resource/data/inventory-icons/tongjing.png",
+      "cases": [
+        { "name": "No", "option": ["库存保持-阴阳套数"] },
+        { "name": "Yes", "option": ["库存保持-阴阳套数"], "pipeline_override": { "库存保持启动": { "attach": { "yin_yang_enabled": true } } } }
+      ]
+    },
+    "库存保持-阴阳套数": {
+      "type": "select",
+      "label": "套数",
+      "default_case": "1 套",
+      "cases": [
+        { "name": "1 套", "pipeline_override": { "库存保持启动": { "attach": { "yin_yang_sets": 1 } } } },
+        { "name": "2 套", "pipeline_override": { "库存保持启动": { "attach": { "yin_yang_sets": 2 } } } },
+        { "name": "3 套", "pipeline_override": { "库存保持启动": { "attach": { "yin_yang_sets": 3 } } } }
+      ]
+    },
+    "库存保持-经验历练": {
+      "type": "switch",
+      "default_case": "No",
+      "label": "经验历练",
+      "icon": "./resource/data/inventory-icons/bingshuquanjuan.png",
+      "cases": [
+        { "name": "No", "option": ["库存保持-经验人份"] },
+        { "name": "Yes", "option": ["库存保持-经验人份"], "pipeline_override": { "库存保持启动": { "attach": { "experience_enabled": true } } } }
+      ]
+    },
+    "库存保持-经验人份": {
+      "type": "select",
+      "label": "人份",
+      "default_case": "1 人份 · 238.63 万经验",
+      "cases": [
+        { "name": "1 人份 · 238.63 万经验", "pipeline_override": { "库存保持启动": { "attach": { "experience_target": 2386300 } } } },
+        { "name": "2 人份 · 477.26 万经验", "pipeline_override": { "库存保持启动": { "attach": { "experience_target": 4772600 } } } },
+        { "name": "3 人份 · 715.89 万经验", "pipeline_override": { "库存保持启动": { "attach": { "experience_target": 7158900 } } } }
+      ]
+    },
     "铜钱历练级别": {
       "type": "select",
       "default_case": "王庭贸易-最高",
@@ -3595,7 +3746,8 @@
                   "cuishan",
                   "jinsishan",
                   "yushan",
-                  "xianmenshan"
+                  "xianmenshan",
+                  "beihuifengshan"
                 ]
               }
             }
@@ -3615,7 +3767,8 @@
                   "qingjiu",
                   "baimozhijiu",
                   "lingshanquan",
-                  "bawanglei"
+                  "bawanglei",
+                  "mulanzhuilu"
                 ]
               }
             }
@@ -3635,7 +3788,8 @@
                   "liubojing",
                   "liujinjing",
                   "baoshijing",
-                  "shuijing"
+                  "shuijing",
+                  "xinghanjing"
                 ]
               }
             }
@@ -3658,7 +3812,7 @@
             },
             "历练奖励配置": {
               "attach": {
-                "reward_counts": [30, 20, 0, 0, 0]
+                "reward_counts": [30, 20, 0, 0, 0, 0]
               }
             }
           }
@@ -3675,7 +3829,7 @@
             },
             "历练奖励配置": {
               "attach": {
-                "reward_counts": [0, 40, 30, 0, 0]
+                "reward_counts": [0, 40, 30, 0, 0, 0]
               }
             }
           }
@@ -3692,7 +3846,7 @@
             },
             "历练奖励配置": {
               "attach": {
-                "reward_counts": [0, 0, 45, 35, 0]
+                "reward_counts": [0, 0, 45, 35, 0, 0]
               }
             }
           }
@@ -3709,7 +3863,7 @@
             },
             "历练奖励配置": {
               "attach": {
-                "reward_counts": [0, 0, 0, 45, 35]
+                "reward_counts": [0, 0, 0, 45, 35, 0]
               }
             }
           }
@@ -3727,7 +3881,7 @@
             },
             "历练奖励配置": {
               "attach": {
-                "reward_counts": [0, 0, 0, 50, 40]
+                "reward_counts": [0, 0, 0, 50, 40, 0]
               }
             }
           }
@@ -3744,7 +3898,7 @@
             },
             "历练奖励配置": {
               "attach": {
-                "reward_counts": [0, 0, 0, 55, 40]
+                "reward_counts": [0, 0, 0, 0, 55, 40]
               }
             }
           }
@@ -3761,7 +3915,7 @@
             },
             "历练奖励配置": {
               "attach": {
-                "reward_counts": [0, 0, 0, 60, 45]
+                "reward_counts": [0, 0, 0, 0, 60, 45]
               }
             }
           }

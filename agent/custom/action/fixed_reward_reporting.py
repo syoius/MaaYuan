@@ -16,9 +16,10 @@ from custom.action.inventory_reporting import (
     AUTO_UPLOAD_MODE,
     DAILY_TOKEN_REQUIRED_HINT,
     LOCAL_ONLY_MODE,
-    append_inventory_report,
     build_exchange_document,
+    inventory_recovery_hint,
     read_upload_settings,
+    save_inventory_report,
     update_upload_status,
     upload_inventory_document,
 )
@@ -133,17 +134,27 @@ def _save_and_upload(
     plan: FixedRewardPlan,
     results: list[dict],
 ) -> Path:
-    upload_settings = read_upload_settings(context, DAILY_TOKEN_REQUIRED_HINT)
+    batch = config.get("maintenance_batch")
+    upload_settings = read_upload_settings(
+        context, DAILY_TOKEN_REQUIRED_HINT, resolve_connection=not batch
+    )
+    if batch and (
+        batch["source"] != upload_settings.connection_key
+        or bool(batch["account"]) != (upload_settings.mode == AUTO_UPLOAD_MODE)
+    ):
+        raise ValueError("上报设置已变化，停止记账，请重新盘点")
     bound_account, report_path = _resolve_inventory_report_context(
         config,
         None,
         upload_settings,
     )
+    if batch and bound_account and bound_account.id != batch["account"]:
+        raise ValueError("库存账号已变化，停止记账，请重新盘点")
     timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
     document = build_exchange_document(
         results,
-        uuid.uuid4().hex,
-        timestamp,
+        batch["id"] if batch else uuid.uuid4().hex,
+        batch["started"] if batch else timestamp,
         timestamp,
         plan.acquisition_channel,
         "reward_delta",
@@ -156,17 +167,17 @@ def _save_and_upload(
         if upload_settings.mode == AUTO_UPLOAD_MODE
         else "仅保存到本地"
     )
-    append_inventory_report(report_path, document, initial_status)
+    save_inventory_report(context, upload_settings, report_path, document, initial_status)
     if upload_settings.mode == LOCAL_ONLY_MODE:
         return report_path
 
+    if batch and not bound_account:
+        raise ValueError("无法确认库存账号，奖励保留在本地，请重新盘点")
     upload_result = upload_inventory_document(document, upload_settings)
     record_ids = [record["record_id"] for record in document["records"]]
-    final_status = (
-        f"自动上报成功（{upload_result.message}）"
-        if upload_result.success
-        else f"自动上报失败（{upload_result.message}）"
-    )
+    confirmed = upload_result.success and (not batch or upload_result.received_records == len(record_ids))
+    status = "自动上报成功" if confirmed else ("上报结果未确认" if upload_result.success else "自动上报失败")
+    final_status = f"{status}（{upload_result.message}）"
     try:
         update_upload_status(report_path, record_ids, final_status)
     except Exception as exc:
@@ -174,11 +185,15 @@ def _save_and_upload(
             "【广陵库房】无法更新历练奖励 TXT 上报状态，"
             f"原始记录仍然有效: {exc}"
         )
-    if not upload_result.success:
+    if not confirmed:
         logger.warning(
-            "【广陵库房】历练奖励自动上报失败，"
-            f"response={upload_result.message}；记录已保存至 {report_path}"
+            f"【广陵库房】历练奖励{final_status}，记录已保存至 {report_path}。"
+            f"{inventory_recovery_hint(upload_result)}"
         )
+    elif batch and not context.override_pipeline(
+        {DEFAULT_CONFIG_NODE: {"attach": {"uploaded_batch": batch["id"]}}}
+    ):
+        raise RuntimeError("无法传递本批上报回执")
     return report_path
 
 

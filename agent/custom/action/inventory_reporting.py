@@ -2,13 +2,19 @@ from __future__ import annotations
 
 import codecs
 import json
+import os
 import re
 import tempfile
 import threading
 import time
+import uuid
+from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from fnmatch import fnmatch
+from functools import lru_cache
+from hashlib import sha256
 from numbers import Integral
 from pathlib import Path
 from typing import Any
@@ -26,6 +32,8 @@ TOKEN_STORE_PATH = Path(__file__).resolve().parents[3] / "config" / "yuanhub_con
 IMPORT_PATH = "/open-api/inventory/import"
 ACCOUNT_PATH = "/open-api/inventory/account"
 MACHINE_MARKER = "#@MaaYInventoryRefV2 "
+REPORT_START = "========== MaaYuan 库存记录 =========="
+REPORT_END = "========== 记录结束 =========="
 MAX_COUNT = 2_147_483_647
 ACCOUNT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _REPORT_LOCK = threading.Lock()
@@ -40,6 +48,11 @@ class UploadSettings:
     token: str = field(repr=False)
     base_url: str
     report_filename: str | None = None
+    result_node: str | None = None
+
+    @property
+    def connection_key(self) -> str:
+        return sha256(f"{self.base_url}\0{self.token}".encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -55,6 +68,7 @@ class UploadResult:
     success: bool
     status_code: int | None
     message: str
+    received_records: int = 0
 
 
 def inventory_recovery_hint(result: UploadResult) -> str:
@@ -188,7 +202,10 @@ def resolve_token(token: str) -> str:
 
 
 def read_upload_settings(
-    context: Any, token_required_hint: str = TOKEN_REQUIRED_HINT,
+    context: Any,
+    token_required_hint: str = TOKEN_REQUIRED_HINT,
+    *,
+    resolve_connection: bool = True,
 ) -> UploadSettings:
     try:
         node_data = context.get_node_data(AUTH_NODE_NAME)
@@ -207,7 +224,7 @@ def read_upload_settings(
             f"{AUTO_UPLOAD_MODE} 或 {LOCAL_ONLY_MODE}"
         )
     token = str(attach.get("token", "")).strip()
-    if mode == AUTO_UPLOAD_MODE:
+    if mode == AUTO_UPLOAD_MODE and resolve_connection:
         token = resolve_token(token)
         if not token:
             raise ValueError(token_required_hint)
@@ -225,6 +242,7 @@ def read_upload_settings(
         token=token,
         base_url=base_url,
         report_filename=report_filename,
+        result_node=attach.get("result_node"),
     )
 
 
@@ -358,6 +376,34 @@ def resolve_inventory_report_destination(
 def bound_account_report_filename(account: BoundAccount) -> str:
     safe_name = re.sub(r'[<>:"/\\|?*]', "_", account.name.strip()).rstrip(". ")
     return f"{safe_name}-{account.id}" if safe_name else account.id
+
+
+def report_device_scope(context: Any, settings: UploadSettings | None = None) -> str | None:
+    try:
+        device_id = context.tasker.controller.uuid
+    except (AttributeError, RuntimeError):
+        return None
+    # ADB substitutes a random UUIDv4 when Android ID is unavailable.
+    if not isinstance(device_id, str) or not device_id or re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        device_id,
+        re.IGNORECASE,
+    ):
+        return None
+    if settings and settings.token:
+        device_id = f"{device_id}\0{settings.base_url}\0{settings.token}"
+    return sha256(device_id.encode()).hexdigest()
+
+
+def save_inventory_report(context, settings, path, document, status):
+    """Keep the importable TXT and pass the very same records to a subscribing Pipeline."""
+    records = document["records"]
+    scope = settings.connection_key if records[0].get("account_id") else report_device_scope(context, settings)
+    append_inventory_report(path, document, status, device_scope=scope)
+    if settings.result_node and not context.override_pipeline(
+        {settings.result_node: {"attach": {"records": records}}}
+    ):
+        raise RuntimeError("本地报告已保存，传递库存记录失败")
 
 
 def parse_record_options(params: dict) -> tuple[str, str | None]:
@@ -509,7 +555,38 @@ def build_exchange_document(
     return document
 
 
-def append_inventory_report(path: Path, document: dict, upload_status: str) -> None:
+@contextmanager
+def inventory_file_lock(path: Path):
+    with path.open("a+b") as lock:
+        if lock.tell() == 0:
+            lock.write(b"0")
+            lock.flush()
+        lock.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+@lru_cache(maxsize=8)
+def _recent_reports(path):
+    # Independent Tasker jobs share the agent, but never the task's Pipeline overrides.
+    return deque(maxlen=32)
+
+
+def _revision(path):
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns
+
+
+def append_inventory_report(
+    path: Path, document: dict, upload_status: str, *, device_scope: str | None = None
+) -> None:
     records = document["records"]
     if not records:
         raise ValueError("库存交换文档不包含记录")
@@ -518,7 +595,7 @@ def append_inventory_report(path: Path, document: dict, upload_status: str) -> N
         "奖励增量" if first_record["record_type"] == "reward_delta" else "库存快照"
     )
     lines = [
-        "========== MaaYuan 库存记录 ==========",
+        REPORT_START,
         f"时间：{first_record['effective_at']}",
         f"渠道：{first_record['acquisition_channel']}",
         f"类型：{record_label}",
@@ -538,6 +615,8 @@ def append_inventory_report(path: Path, document: dict, upload_status: str) -> N
     reference = {"r": [record["record_id"] for record in records]}
     if "account_id" in first_record:
         reference["a"] = first_record["account_id"]
+    if device_scope:
+        reference["d"] = device_scope
     if "snapshot_scope" in first_record:
         reference["s"] = first_record["snapshot_scope"]
     if "stamina_cost" in first_record:
@@ -548,18 +627,27 @@ def append_inventory_report(path: Path, document: dict, upload_status: str) -> N
             "",
             "以下内容供导入工具使用，无需修改：",
             f"{MACHINE_MARKER}{reference_json}",
-            "========== 记录结束 ==========",
+            REPORT_END,
             "",
         ]
     )
     payload = ("\n".join(lines) + "\n").encode("utf-8")
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with _REPORT_LOCK:
-        with path.open("ab") as file:
+    with _REPORT_LOCK, inventory_file_lock(path.with_name(f".{path.name}.lock")):
+        recent = _recent_reports(path)
+        with path.open("a+b") as file:
+            before = _revision(path)
+            if recent and recent[-1][0] != before:
+                recent.clear()
             if file.tell() == 0:
                 file.write(codecs.BOM_UTF8)
+            else:
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) != b"\n":
+                    file.write(b"\n")
             file.write(payload)
+        recent.append((_revision(path), before[0], device_scope, records))
 
 
 def update_upload_status(path: Path, record_ids: str | list[str], status: str) -> None:
@@ -567,7 +655,7 @@ def update_upload_status(path: Path, record_ids: str | list[str], status: str) -
     if not expected_ids:
         raise ValueError("更新上报状态时 record_ids 不能为空")
 
-    with _REPORT_LOCK:
+    with _REPORT_LOCK, inventory_file_lock(path.with_name(f".{path.name}.lock")):
         text = path.read_text(encoding="utf-8-sig")
         lines = text.splitlines()
         status_index: int | None = None
@@ -585,7 +673,7 @@ def update_upload_status(path: Path, record_ids: str | list[str], status: str) -
                 if lines[index].startswith("上报状态："):
                     status_index = index
                     break
-                if lines[index] == "========== MaaYuan 库存记录 ==========":
+                if lines[index] == REPORT_START:
                     break
             break
 
@@ -637,11 +725,7 @@ def upload_inventory_document(
                 status_code = int(getattr(response, "status", response.getcode()))
                 response_body = response.read().decode("utf-8", errors="replace")
             if 200 <= status_code < 300:
-                return UploadResult(
-                    success=True,
-                    status_code=status_code,
-                    message=_success_message(status_code, response_body),
-                )
+                return _successful_upload(status_code, response_body)
             message = f"HTTP {status_code}"
             if status_code >= 500 and attempt + 1 < max_attempts:
                 _retry_wait(attempt)
@@ -668,21 +752,26 @@ def _retry_wait(attempt: int) -> None:
     time.sleep(min(0.5 * (2**attempt), 2.0))
 
 
-def _success_message(status_code: int, response_body: str) -> str:
+def _successful_upload(status_code: int, response_body: str) -> UploadResult:
+    message = f"HTTP {status_code}"
+    received = 0
     try:
         payload = json.loads(response_body)
         data = payload.get("data", payload)
-        if isinstance(data, dict):
+        status = payload.get("status_code", payload.get("statusCode", 200))
+        if isinstance(data, dict) and status == 200:
             accepted = data.get("accepted")
             duplicates = data.get("duplicates")
             if accepted is not None and duplicates is not None:
-                return (
-                    f"HTTP {status_code}，accepted={accepted}，"
-                    f"duplicates={duplicates}"
-                )
-    except (json.JSONDecodeError, AttributeError):
+                message += f"，accepted={accepted}，duplicates={duplicates}"
+                archived = data.get("history_only", data.get("historyOnly", 0))
+                if archived or data.get("superseded"):
+                    message += "，记录仅存档或已被更新盘点覆盖"
+                elif type(accepted) is int and type(duplicates) is int and min(accepted, duplicates) >= 0:
+                    received = accepted + duplicates
+    except (ValueError, AttributeError):
         pass
-    return f"HTTP {status_code}"
+    return UploadResult(True, status_code, message, received_records=received)
 
 
 def _error_message(status_code: int, response_body: str) -> str:
@@ -706,3 +795,281 @@ def _error_message(status_code: int, response_body: str) -> str:
     if status_code == 401:
         return "HTTP 401（Token 无效或已被删除）"
     return f"HTTP {status_code}"
+
+
+def _timestamp(value):
+    date = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if date.tzinfo is None:
+        raise ValueError("库存时间缺少时区")
+    return date.timestamp()
+
+
+def _item_counts(record, selected):
+    counts = {e["id"]: e["count"] for e in record["entries"] if selected is None or e["id"] in selected}
+    if record.get("snapshot_scope") == "full" and selected:
+        return dict.fromkeys(selected, 0) | counts
+    return counts
+
+
+def _report_history(data, names, matches):
+    """Decode complete V2 item sections. A truncated append is never a snapshot."""
+    lookup = {v: k for k, v in names.items()}
+    for block in data.split(REPORT_START.encode())[1:]:
+        raw, end, _ = block.partition(REPORT_END.encode())
+        if not end or "道具：".encode() not in raw:
+            continue
+        lines = raw.decode().splitlines()
+        (marker,) = (s[len(MACHINE_MARKER) :] for s in lines if s.startswith(MACHINE_MARKER))
+        ref = json.loads(marker)
+        if not matches(ref.get("a"), ref.get("d")):
+            continue
+        fields = dict(s.split("：", 1) for s in lines if "：" in s and not s.startswith(" "))
+        sections = [s for s in lines if s in ("道具：", "密探：")]
+        ids, scope = ref["r"], ref.get("s")
+        if ref.get("a") != fields.get("子账号ID") or (fields["类型"], scope) not in (
+            ("库存快照", "listed"),
+            ("库存快照", "full"),
+            ("奖励增量", None),
+        ):
+            raise ValueError("库存报告账号或类型不一致")
+        if not isinstance(ids, list) or len(ids) != len(sections) or len(set(sections)) != len(sections):
+            raise ValueError("库存报告分区不一致")
+        rid = ids[sections.index("道具：")]
+        if not isinstance(rid, str) or not rid:
+            raise ValueError("库存记录 ID 无效")
+        counts = dict.fromkeys(names, 0) if scope == "full" else {}
+        seen = set()
+        for line in lines[lines.index("道具：") + 1 :]:
+            if not line.startswith("  "):
+                break
+            name, value = line.strip().rsplit(" × ", 1)
+            key = lookup.get(name, name)
+            if key in seen or not value.isdecimal() or int(value) > MAX_COUNT:
+                raise ValueError("道具数量无效")
+            if key in names:
+                counts[key] = int(value)
+                seen.add(key)
+        yield rid, (_timestamp(fields["时间"]), scope, counts)
+
+
+def _report_items(path, names, device, connection, named):
+    def matches(owner, scope):
+        if owner:
+            return connection and scope == connection
+        return scope == device or (named and not connection and scope is None)
+
+    with _REPORT_LOCK:
+        recent = list(_recent_reports(path))
+        if recent and recent[-1][0] != _revision(path):
+            recent.clear()
+        # Only decode the part of the file for which we no longer have the original records.
+        size = recent[0][1] if recent else -1
+        if size:
+            with path.open("rb") as stream:
+                history = stream.read(size)
+    if size:
+        yield from _report_history(history, names, matches)
+    for _, _, scope, records in recent:
+        for r in records:
+            if r["entity_type"] == "item" and matches(r.get("account_id"), scope):
+                yield r["record_id"], (_timestamp(r["effective_at"]), r.get("snapshot_scope"), _item_counts(r, names))
+
+
+def _apply_items(counts, items, snapshot):
+    if snapshot:
+        counts.update(items)
+        return
+    for key in items.keys() & counts.keys():
+        counts[key] += items[key]
+        if counts[key] > MAX_COUNT:
+            raise ValueError("库存数量超出允许范围")
+
+
+def _local_inventory(root, settings, names, device):
+    profile = settings.report_filename
+    paths = {
+        resolve_inventory_report_destination(f"{p}.txt", profile, root, filename_prefix=p)
+        for p in ("StockReport", "DailyRewards")
+    }
+    connection = settings.connection_key if settings.token else None
+    extra = set(root.glob("DailyRewards-*.txt")) if connection and not profile else set()
+    records = {}
+    for path in paths | extra:
+        if not path.is_file():
+            continue
+        for rid, row in _report_items(path, names, device if path in paths else "", connection, profile):
+            if records.setdefault(rid, row) != row:
+                raise ValueError("本地库存报告中同一记录 ID 的内容冲突")
+    counts, dates = {}, {}
+    for at, scope, items in sorted(records.values(), key=lambda r: (r[0], bool(r[1]))):
+        _apply_items(counts, items, scope)
+        if scope:
+            dates.update(dict.fromkeys(items, at))
+    return counts, dates
+
+
+def _cloud_inventory(account, settings, names):
+    request = urllib_request.Request(
+        settings.base_url + "/open-api/inventory/current?entity_type=item",
+        headers={"Authorization": f"Bearer {settings.token}", "Accept": "application/json"},
+    )
+    with urllib_request.urlopen(request, timeout=10) as response:
+        payload = json.load(response)
+    if payload.get("status_code", payload.get("statusCode")) != 200:
+        raise ValueError("YuanHub 库存响应无效")
+    if payload["data"] == []:
+        return {}, {}, None
+    (row,) = payload["data"]
+    if row["entity_type"] != "item" or row["account_id"] != account:
+        raise ValueError("YuanHub 返回的库存与连接码绑定账号不一致")
+    counts, dates = {}, {}
+    full = _timestamp(row["full_baseline_at"]) if row.get("full_baseline_at") else 0
+    for key in names:
+        entry = row["entries"].get(key, {"count": 0})
+        count = entry.get("count")
+        listed = _timestamp(entry["listed_baseline_at"]) if entry.get("listed_baseline_at") else 0
+        if (full or listed) and type(count) is int and 0 <= count <= MAX_COUNT:
+            counts[key], dates[key] = count, max(full, listed)
+    return counts, dates, row.get("user_id")
+
+
+def _sweep_scope(context, settings, account=None, user=None):
+    device = report_device_scope(context)
+    if not device:
+        raise ValueError("无法确认当前设备，不能核对库存")
+    profile = (settings.report_filename or "").casefold()
+    scope = {"device": sha256(f"{device}\0{profile}".encode()).hexdigest()}
+    if settings.token:
+        scope["connection"] = settings.connection_key
+    if account and user:
+        scope["account"] = sha256(f"{settings.base_url}\0{user}\0{account}".encode()).hexdigest()
+    return scope
+
+
+def _same_scope(left, right):
+    # Prefer a verified account, then a code. An unbound submission still needs its device/profile.
+    for key in ("account", "connection", "device"):
+        if key in left and key in right:
+            return left[key] == right[key]
+    return False
+
+
+@contextmanager
+def _pending_sweeps(root, state, *, submitting=False):
+    """Only unresolved submissions survive a task. Serialize concurrent read/modify/write operations."""
+    path = root / "data/inventory-maintenance/pending.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with inventory_file_lock(path.with_suffix(".lock")):
+        version = path.stat().st_mtime_ns if path.exists() else 0
+        if submitting and state["version"] != version:
+            raise RuntimeError("库存任务状态已变化，请重新读取库存")
+        before = path.read_text("utf-8") if version else "{}"
+        pending = json.loads(before)
+        yield pending
+        after = json.dumps(pending)
+        if after != before:
+            temp = path.with_suffix(".tmp")
+            temp.write_text(after, encoding="utf-8")
+            temp.replace(path)
+            version = path.stat().st_mtime_ns
+        state["version"] = version
+
+
+def _reconcile(root, state, dates):
+    with _pending_sweeps(root, state) as pending:
+        for batch_id, marker in list(pending.items()):
+            if not _same_scope(state["scope"], marker["scope"]):
+                continue
+            # A crash before the game responded leaves no reliable settlement time.
+            cutoff = marker.setdefault("after", time.time())
+            stale = [key for key in marker["items"] if dates.get(key, 0) <= cutoff]
+            for key in stale:
+                state["counts"].pop(key, None)
+            # A local scan can guide this run but cannot refresh a stale cloud balance.
+            if marker["cloud"] and not state["cloud"]:
+                continue
+            if stale:
+                marker["items"] = stale
+            else:
+                del pending[batch_id]
+
+
+def get_current_inventory(context, root, names):
+    from utils import logger
+
+    settings = read_upload_settings(context, resolve_connection=False)
+    cloud = settings.mode == AUTO_UPLOAD_MODE
+    counts, dates, account, user = {}, {}, None, None
+    try:
+        if not cloud:
+            counts, dates = _local_inventory(root, settings, names, report_device_scope(context, settings))
+        elif settings.token:
+            account = get_bound_account(settings).id
+            counts, dates, user = _cloud_inventory(account, settings, names)
+        else:
+            logger.warning(TOKEN_REQUIRED_HINT)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        if cloud:  # A mismatched identity must never authorize a fallback upload.
+            raise
+        logger.warning(f"无法读取本地库存：{exc}")
+    except (OSError, RuntimeError) as exc:
+        logger.warning(f"无法读取库存：{exc}")
+
+    state = {
+        "scope": _sweep_scope(context, settings, account, user),
+        "account": account,
+        "cloud": cloud,
+        "counts": counts,
+    }
+    _reconcile(root, state, dates)
+    return state
+
+
+def begin_sweep(context, root, state, items):
+    settings = read_upload_settings(context, resolve_connection=False)
+    if (
+        _sweep_scope(context, settings) != {k: v for k, v in state["scope"].items() if k != "account"}
+        or (settings.mode == AUTO_UPLOAD_MODE) != bool(state["account"])
+        or state.get("batch")
+    ):
+        raise ValueError("设备、连接码或提交状态已变化，停止扫荡")
+    batch = {
+        "id": uuid.uuid4().hex,
+        "account": state["account"],
+        "source": settings.connection_key,
+        "started": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "items": list(items),
+    }
+    with _pending_sweeps(root, state, submitting=True) as pending:
+        pending[batch["id"]] = {"scope": state["scope"], "items": batch["items"], "cloud": state["cloud"]}
+    state["batch"] = batch
+    return batch
+
+
+def finish_sweep(root, state, *, confirmed=False):
+    if batch := state.pop("batch", None):
+        with _pending_sweeps(root, state) as pending:
+            if confirmed:
+                del pending[batch["id"]]
+            else:
+                pending[batch["id"]]["after"] = time.time()
+
+
+def apply_inventory_result(root, state, records, *, uploaded=False, selected=None):
+    record = next((r for r in records if r["entity_type"] == "item"), None)
+    items = _item_counts(record, selected) if record else {}
+    if batch := state.get("batch"):
+        if (
+            not record
+            or record["record_id"] != "myshare:" + batch["id"]
+            or record["record_type"] != "reward_delta"
+            or items.keys() != set(batch["items"])
+        ):
+            finish_sweep(root, state)
+            raise ValueError("未取得本批完整历练奖励记录，请重新盘点")
+        finish_sweep(root, state, confirmed=not state["cloud"] or uploaded)
+        _apply_items(state["counts"], items, False)
+    elif record and record["record_type"] == "stock_snapshot":
+        _apply_items(state["counts"], items, True)
+        if not state["cloud"]:
+            _reconcile(root, state, dict.fromkeys(items, _timestamp(record["effective_at"])))

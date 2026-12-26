@@ -22,6 +22,7 @@ from custom.action.experience_book_stock_reporting import (  # noqa: E402
     has_confirmed_consumption,
     recognize_experience_book_counts,
 )
+from custom.action.inventory_reporting import _recent_reports, get_current_inventory  # noqa: E402
 
 
 class _Job:
@@ -48,12 +49,13 @@ class _Controller:
         return _Job()
 
 
-def _context(controller):
+def _context(controller, token=""):
     nodes = {
         "在线上传认证": {
             "attach": {
                 "mode": "仅保存到本地",
                 "base_url": "https://example.test",
+                "token": token,
             }
         }
     }
@@ -149,6 +151,21 @@ class ExperienceBookStockReportingTests(unittest.TestCase):
             self.assertIn("兵书全卷 × 110", report)
             self.assertIn("六韬兵书 × 0", report)
             self.assertIn('"s":"listed"', report)
+
+    def test_maintenance_reads_post_upgrade_stock_for_matching_device_and_token(self):
+        context = _context(SimpleNamespace(uuid="game-device"), token="current-code")
+        counts = {"bingshucanjuan": 798, "bingshuquanjuan": 110, "liutaobingshu": 0}
+        names = {slot.item_id: slot.item_name for slot in EXPERIENCE_BOOK_SLOTS}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _save_and_upload_stock_snapshot(
+                context, {"inventory_report_path": str(root / "DailyRewards.txt")}, counts
+            )
+            for token, expected in (("current-code", counts), ("current-code", counts), ("other-code", {})):
+                with self.subTest(token=token):
+                    other = _context(context.tasker.controller, token=token)
+                    self.assertEqual(get_current_inventory(other, root, names)["counts"], expected)
+                    _recent_reports.cache_clear()
 
     @patch("custom.action.experience_book_stock_reporting.time.sleep")
     @patch("custom.action.experience_book_stock_reporting._save_and_upload_stock_snapshot")
