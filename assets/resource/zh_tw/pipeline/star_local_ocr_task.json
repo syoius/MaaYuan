@@ -20,5 +20,24 @@
       "Node.Action.Failed": "任务未完成，请查看任务日志：主星或辅星识别未完成、或背包校验未通过时不会上传。同步失败会保留完整结果，下次开始重试原批次。"
     },
     "next": []
+  },
+  "星石本地OCR-范围同步": {
+    "recognition": "DirectHit",
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "StarInventorySync",
+        "custom_action_param": { "shadow": true, "scope": "orange" }
+      }
+    },
+    "focus": {
+      "Node.Action.Starting": "正在扫描所选范围。同步成功后会用本次结果整体替换云端背包。若上次同范围的同步失败，会先重试原批次。",
+      "Node.Action.Succeeded": {
+        "content": "星石范围同步完成，实际数量见任务日志。",
+        "display": ["log", "toast"]
+      },
+      "Node.Action.Failed": "星石范围同步未完成，已保存本地诊断，请查看任务日志。"
+    },
+    "next": []
   }
 }

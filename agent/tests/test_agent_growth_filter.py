@@ -118,6 +118,17 @@ class GrowthFilterTests(unittest.TestCase):
         reader.click.assert_not_called()
         reader._seek_first_operator.assert_not_called()
 
+    def test_scan_limit_counts_filtered_positions_and_stops_before_next(self):
+        reader = self.reader()
+        reader.params.update(scan_limit=2, start_from_current=True)
+        reader.params["growth_states"]["b"] = "skip"
+
+        self.assertTrue(reader.run())
+        self.assertEqual(reader._read_main.call_count, 2)
+        reader._move_operator.assert_called_once()
+        reader._seek_first_operator.assert_not_called()
+        reader.collect_current_from_main.assert_not_called()
+
     def test_next_operator_timeout_is_failure_even_with_saved_records(self):
         reader = self.reader()
         reader.params["active_only"] = False
@@ -324,7 +335,9 @@ class GrowthFilterTests(unittest.TestCase):
         reader._prepare_growth_filter.assert_not_called()
         reader._collect_and_publish.assert_not_called()
         reader._wait_for_operator_form.assert_not_called()
-        diagnostic.assert_not_called()
+        diagnostic.assert_called_once_with(
+            reader._toolbox_diagnostics, "issue", "navigation_failed", "navigation", reason="form_switch_failed"
+        )
         log.bind.assert_called_with(console=False)
         self.assertIn("SP 形态切换无响应，跳过", log.bind.return_value.warning.call_args.args[0])
 
@@ -370,7 +383,9 @@ class GrowthFilterTests(unittest.TestCase):
                 self.assertEqual(reader._prepare_growth_filter.call_count, 0 if exact else 1)
                 reader._collect_and_publish.assert_not_called()
                 reader._run_task.assert_called_once_with("密探信息采集-切换形态")
-                diagnostic.assert_not_called()
+                diagnostic.assert_called_once_with(
+                    reader._toolbox_diagnostics, "issue", "navigation_failed", "navigation", reason="form_switch_failed"
+                )
 
     def test_locked_sp_dismissal_does_not_skip_identity_confirmation_failure(self):
         reader = self.reader()

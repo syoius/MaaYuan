@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 
@@ -805,7 +805,7 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
         self.assertIn("<redacted>", messages)
         self.assertNotIn("secret-token", messages)
 
-    def test_preview_and_commit_retry_transport_once_with_identical_request(self):
+    def test_preview_and_commit_retry_transport_with_identical_request(self):
         import ssl
         from urllib.error import URLError
         from custom.action import operator_growth_exchange as exchange
@@ -827,33 +827,98 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
                     self.assertIs(opened.call_args_list[0].args[0], opened.call_args_list[1].args[0])
                     self.assertEqual(json.loads(opened.call_args.args[0].data), document)
                     self.assertNotIn(b"secret-token", opened.call_args.args[0].data)
-                    sleep.assert_called_once_with(2)
+                    sleep.assert_called_once_with(0.5)
                     log.bind.assert_called_once_with(console=False)
                     log.bind.return_value.warning.assert_called_once()
 
-    def test_preview_and_commit_do_not_retry_http_or_business_errors(self):
+    def test_transient_http_backoff_and_exhaustion(self):
+        import io
+        from urllib.error import HTTPError
+        from custom.action import operator_growth_exchange as exchange
+
+        for status, header, delays in ((503, "12", [5.0, 5.0]), (502, "-2", [0.5, 1.5]),
+                                       (429, "1", [1.0, 1.5]), (408, "invalid", [0.5, 1.5])):
+            for succeeds in (True, False):
+                with self.subTest(status=status, succeeds=succeeds):
+                    errors = [HTTPError("https://example.test", status, "busy", {"Retry-After": header},
+                                        io.BytesIO(b"secret-token")) for _ in range(3)]
+                    response = Mock(status=200)
+                    response.read.return_value = b'{"accepted":1}'
+                    response.__enter__ = Mock(return_value=response)
+                    response.__exit__ = Mock(return_value=False)
+                    attempts = errors[:2] + [response] if succeeds else errors
+                    with (patch.object(exchange.urllib_request, "urlopen", side_effect=attempts) as opened,
+                          patch.object(exchange.time, "sleep") as sleep):
+                        args = ({}, "https://example.test", "secret-token", exchange.COMMIT_PATH)
+                        if succeeds:
+                            self.assertEqual(exchange._api_call(*args), {"accepted": 1})
+                        else:
+                            with self.assertRaises(exchange.ExchangeApiError) as caught:
+                                exchange._api_call(*args)
+                            self.assertIs(caught.exception.__cause__, errors[-1])
+                            self.assertTrue(exchange.is_retryable_upload_error(caught.exception))
+                            self.assertNotIn("secret-token", str(caught.exception))
+                    self.assertEqual(sleep.call_args_list, [call(delay) for delay in delays])
+                    self.assertEqual(opened.call_count, 3)
+                    self.assertTrue(all(item.args[0] is opened.call_args.args[0] for item in opened.call_args_list))
+
+    def test_cancel_during_http_status_backoff_preserves_failure(self):
+        from custom.action import operator_growth_exchange as exchange
+
+        response = Mock(status=503, headers={})
+        response.read.return_value = b"secret-token"
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        cancel = Mock()
+        cancel.wait.return_value = True
+        with (patch.object(exchange.urllib_request, "urlopen", return_value=response) as opened,
+              self.assertRaises(exchange.ExchangeApiError) as caught):
+            exchange._api_call({}, "https://example.test", "secret-token", exchange.PREVIEW_PATH, cancel_event=cancel)
+        opened.assert_called_once()
+        cancel.wait.assert_called_once_with(0.5)
+        self.assertEqual(caught.exception.__cause__.code, 503)
+        self.assertNotIn("secret-token", str(caught.exception))
+
+    def test_preview_and_commit_do_not_retry_permanent_http_or_business_errors(self):
         import io
         from urllib.error import HTTPError
         from custom.action import operator_growth_exchange as exchange
 
         document = {"records": [{"record_id": "scan:retry", "entries": [{"operator_id": "char_test"}]}]}
         for send in (exchange.preview_v3_document, exchange.commit_v3_document):
-            for mode, code in (("http_error", "upload_http_failed"), ("http_status", "upload_http_failed"), ("business", "upload_rejected")):
-                with self.subTest(send=send.__name__, mode=mode):
-                    response = Mock(status=503 if mode == "http_status" else 200)
+            for status in (400, 401, 403, 404, 409, 422, 200):
+                with self.subTest(send=send.__name__, status=status):
+                    code = "upload_rejected" if status == 200 else "upload_http_failed"
+                    response = Mock(status=status)
                     response.read.return_value = b'{"data":{"rejected":1,"message":"secret-token"}}'
                     response.__enter__ = Mock(return_value=response)
                     response.__exit__ = Mock(return_value=False)
-                    kwargs = {"side_effect": HTTPError("https://example.test", 503, "unavailable", {}, io.BytesIO(b"secret-token"))} if mode == "http_error" else {"return_value": response}
+                    kwargs = {"return_value": response} if status in (200, 422) else {
+                        "side_effect": HTTPError("https://example.test", status, "refused", {}, io.BytesIO(b"secret-token"))
+                    }
                     with (patch.object(exchange, "validate_v3_document"),
                           patch.object(exchange.urllib_request, "urlopen", **kwargs) as opened,
                           patch.object(exchange.time, "sleep") as sleep):
                         with self.assertRaises(exchange.ExchangeApiError) as caught:
                             send(document, "https://example.test", "secret-token")
                     self.assertEqual(caught.exception.code, code)
+                    self.assertFalse(exchange.is_retryable_upload_error(caught.exception))
                     self.assertNotIn("secret-token", str(caught.exception))
                     opened.assert_called_once()
                     sleep.assert_not_called()
+
+    def test_http_failure_reason_uses_status_before_response_text(self):
+        import custom.action.agent_info_collector as collector
+
+        for status, reason in (
+            (400, "上传数据未通过服务端校验"), (422, "上传数据未通过服务端校验"),
+            (401, "连接码无效或已被删除；" + inventory_reporting.TOKEN_REQUIRED_HINT), (403, "连接码权限不足"),
+            (404, "服务拒绝了本次请求（HTTP 404）"), (409, "数据状态冲突，未写入"),
+            (429, "请求过于频繁"), (408, "服务暂时不可用"), (502, "服务暂时不可用"),
+        ):
+            with self.subTest(status=status):
+                error = collector.ExchangeApiError(f"HTTP {status}: token", "upload_http_failed")
+                self.assertIn(reason, collector._sync_failure_reason(error))
 
     def test_upload_transport_retry_has_only_one_final_chinese_failure_notice(self):
         import custom.action.agent_info_collector as collector
@@ -870,17 +935,20 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
                 response.read.return_value = b'{"data":{"accepted":1}}'
                 response.__enter__ = Mock(return_value=response)
                 response.__exit__ = Mock(return_value=False)
+                attempts = [TimeoutError("first"), TimeoutError("second"), response if succeeds else TimeoutError("last")]
+                cancel = Mock()
+                cancel.is_set.return_value = cancel.wait.return_value = False
                 with (patch.object(exchange, "validate_v3_document"),
-                      patch.object(exchange.urllib_request, "urlopen", side_effect=[TimeoutError("first"), response if succeeds else TimeoutError("last")]) as opened,
-                      patch.object(exchange.time, "sleep") as sleep,
+                      patch.object(exchange.urllib_request, "urlopen", side_effect=attempts) as opened,
+                      patch.object(uploads, "Event", return_value=cancel),
                       patch.object(exchange, "logger") as technical_log,
                       patch.object(uploads, "commit_v3_document", return_value={"data": {"accepted": 1}}) as commit,
                       patch.object(collector, "logger") as log):
                     reader._queue_upload_if_enabled(document)
                     reader.finish_uploads()
-                self.assertEqual(opened.call_count, 2)
-                sleep.assert_called_once_with(2)
-                technical_log.bind.return_value.warning.assert_called_once()
+                self.assertEqual(opened.call_count, 3)
+                self.assertEqual(cancel.wait.call_args_list, [call(0.5), call(1.5)])
+                self.assertEqual(technical_log.bind.return_value.warning.call_count, 2)
                 self.assertEqual(commit.call_count, int(succeeds))
                 self.assertEqual(log.warning.call_count, int(not succeeds))
                 if succeeds:
@@ -889,6 +957,38 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
                     self.assertFalse(reader._console_progress["char_test"][0])
                     self.assertIn("同步到 YuanHub 失败：网络超时", log.warning.call_args.args[0])
                     self.assertNotIn("secret-token", log.warning.call_args.args[0])
+
+    def test_finish_retries_only_failed_snapshot_once(self):
+        import custom.action.agent_info_collector as collector
+
+        for succeeds in (True, False):
+            with self.subTest(succeeds=succeeds):
+                reader = _AgentInfoReader.__new__(_AgentInfoReader)
+                reader.params = {"upload": True, "output": "reports/box.json"}
+                reader._upload_settings = inventory_reporting.UploadSettings("自动上报", "secret-token", "https://example.test")
+                first = {"records": [{"record_id": "scan:a", "entries": [{"operator_id": "a", "name": "张闿"}]}]}
+                second = {"records": [{"record_id": "scan:b", "entries": [{"operator_id": "b", "name": "陈登"}]}]}
+                error = collector.ExchangeApiError("HTTP 503: busy", "upload_http_failed")
+                ok = {"accepted": 1}
+                with (patch.object(uploads, "preview_v3_document", return_value=ok),
+                      patch.object(uploads, "commit_v3_document", side_effect=[error, ok, ok if succeeds else error]) as send,
+                      patch.object(collector, "logger") as log):
+                    reader._queue_upload_if_enabled(first)
+                    first["records"][0]["entries"][0]["name"] = "改名"
+                    reader._queue_upload_if_enabled(second)
+                    reader.finish_uploads()
+                sent = [item.args[0]["records"][0] for item in send.call_args_list]
+                self.assertEqual([record["record_id"] for record in sent], ["scan:a", "scan:b", "scan:a"])
+                self.assertEqual(sent[0], sent[2])
+                self.assertEqual(reader._console_progress, {"a": (succeeds, False), "b": (True, False)})
+                log.info.assert_any_call("正在重新同步本轮失败的 1 位密探…")
+                if succeeds:
+                    log.info.assert_any_call("已同步 张闿")
+                    log.warning.assert_not_called()
+                else:
+                    log.warning.assert_called_once()
+                    self.assertIn("张闿 同步到 YuanHub 失败：服务暂时不可用", log.warning.call_args.args[0])
+                    self.assertIn("本地已保存至 box.json", log.warning.call_args.args[0])
 
     def test_no_entries_skips_upload_and_only_logs_skip_message(self):
         import custom.action.agent_info_collector as collector
@@ -1026,6 +1126,8 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
                 "upload": False,
                 "commit": True,
                 "output": "MyOperators.json",
+                "min_rarity": 3,
+                "scan_limit": 0,
             },
         )
 
@@ -1065,6 +1167,29 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
             captured["output"],
             "YuanHubMyBox-大_小_鸟-acc_bird.json",
         )
+
+    def test_summary_lists_first_ten_unsynced_names_and_account_file(self):
+        import custom.action.agent_info_collector as collector
+
+        reader = Mock(_failure_diagnostics=None, _rarity_skipped=set())
+        reader.run.return_value = True
+        reader._console_progress = {i: (i == 0, False) for i in range(12)}
+        reader._console_names = {i: f"密探{i}" for i in range(12)}
+        context = SimpleNamespace(get_node_data=lambda name: {"attach": {"upload": True}} if name == "密探采集上报配置" else {})
+        settings = inventory_reporting.UploadSettings("自动上报", "test-code", "https://example.test")
+        with (patch.object(collector, "_AgentInfoReader", return_value=reader),
+              patch.object(collector, "read_upload_settings", return_value=settings),
+              patch.object(collector, "get_bound_account", return_value=SimpleNamespace(id="acc_test", name="测试")),
+              patch.object(collector, "start_diagnostics", return_value=None),
+              patch.object(collector, "logger") as log):
+            result = AgentInfoCollector().run(context, SimpleNamespace(custom_action_param={}))
+        self.assertTrue(result.success)
+        log.info.assert_any_call("采集完成：共 12 位，已同步 1 位，需核对 0 位")
+        warning = log.warning.call_args.args[0]
+        self.assertIn("未同步密探：" + "、".join(f"密探{i}" for i in range(1, 11)) + "等 11 位", warning)
+        self.assertIn("YuanHubMyBox-测试-acc_test.json", warning)
+        self.assertIn("「仅当前一位」补扫", warning)
+        self.assertIn("YuanHub 密探名册导入", warning)
 
     def test_upsert_exchange_record_replaces_checkpoint_in_place(self):
         reader = _AgentInfoReader.__new__(_AgentInfoReader)
@@ -1462,9 +1587,8 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
     def test_active_disc_uses_overview_without_detail_click_or_screenshot(self):
         reader = _AgentInfoReader.__new__(_AgentInfoReader)
         reader.current_page = "disc"
-        image = object()
-        screenshots = []
-        reader.screenshot = lambda: screenshots.append(image) or image
+        reader.screenshot = Mock(return_value=object())
+        reader._sleep_checked = Mock()
         reader.ocr_text = lambda current, roi: (
             "命盘一" if roi == (180, 142, 101, 42)
             else "攻击力大幅提升 生效中" if roi == DISC_CELLS[0][1] else ""
@@ -1473,7 +1597,7 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
 
         result = reader._scan_disc_config(None)
 
-        self.assertEqual(len(screenshots), 1)
+        self.assertEqual(reader.screenshot.call_count, 3)
         self.assertEqual(result["label"], "命盘一")
         self.assertEqual(result["slots"], [
             {"position": DISC_CELLS[0][0], "state": "active", "name": "攻击力大幅提升"}
@@ -1519,9 +1643,10 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
             "discs": [{"ot_name": "坐享其成", "desp": "description one"}],
         }
         reader.operators = {"甘宁": operator}
-        image = object()
-        screenshots = []
-        reader.screenshot = lambda: screenshots.append(image) or image
+        overview, panel = object(), object()
+        reader.screenshot = Mock(side_effect=[overview, overview, overview, panel])
+        reader.poll_interval_ms = 100
+        reader._sleep_checked = Mock()
         calls = []
         detail_ocr = []
 
@@ -1533,7 +1658,9 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
             return ""
 
         def ocr(current, roi):
-            detail_ocr.append(roi)
+            detail_ocr.append((current, roi))
+            if current is overview:
+                return None
             return SimpleNamespace(filtered_results=[
                 SimpleNamespace(text="解锁即获得：description one", box=(100, 930, 300, 30)),
             ])
@@ -1556,8 +1683,8 @@ class AgentInfoCollectorParsingTests(unittest.TestCase):
             },
         )
         self.assertEqual(len(calls), 1)
-        self.assertEqual(len(screenshots), 2)
-        self.assertEqual(detail_ocr, [(100, 900, 600, 220)])
+        self.assertEqual(reader.screenshot.call_count, 4)
+        self.assertEqual(detail_ocr, [(overview, (100, 900, 600, 220)), (panel, (100, 900, 600, 220))])
         self.assertNotIn("star_stones", result["slots"][0])
 
     def test_locked_disc_description_ignores_ocr_punctuation(self):

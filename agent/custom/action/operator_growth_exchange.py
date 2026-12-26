@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
+from threading import Event
 from typing import Any, Iterable
 from urllib import error as urllib_error
 from urllib import request as urllib_request
@@ -583,29 +584,68 @@ def upload_response_verified(payload):
             and all(value is None or type(value) is int and value >= 0 for value in counts))
 
 
-def _api_call(document: dict[str, Any], base_url: str, token: str, path: str, timeout: float = 15.0) -> dict[str, Any]:
+def upload_http_status(error: Exception) -> int | None:
+    status = getattr(error.__cause__ or error, "code", None)
+    if isinstance(status, int):
+        return status
+    match = re.search(r"HTTP (\d{3})\b", str(error))
+    return int(match[1]) if match else None
+
+
+def is_retryable_upload_error(error: Exception) -> bool:
+    cause = error.__cause__ or error
+    code = getattr(error, "code", None)
+    if code == "upload_rejected":
+        return False
+    if isinstance(cause, urllib_error.HTTPError) or code == "upload_http_failed":
+        status = upload_http_status(error)
+        return status in (408, 429) or (status is not None and 500 <= status <= 599)
+    return code == "upload_network_failed" or isinstance(cause, (urllib_error.URLError, TimeoutError, OSError))
+
+
+def _api_call(document: dict[str, Any], base_url: str, token: str, path: str, timeout: float = 15.0,
+              *, cancel_event: Event | None = None) -> dict[str, Any]:
     if not token:
         raise ValueError("密探自动上报需要 Token")
     url = base_url.rstrip("/") + path
     request = urllib_request.Request(url, data=json.dumps(document, ensure_ascii=False).encode("utf-8"), headers={"Accept": "application/json", "Content-Type": "application/json", "Authorization": f"Bearer {token}", "User-Agent": "MaaYuan-OperatorGrowth/3"}, method="POST")
     # Scan commit deduplicates identical payloads by user/account/record_id; keep this request frozen.
-    for attempt in range(2):
+    delays = (0.5, 1.5)
+    for attempt in range(len(delays) + 1):
         try:
             with urllib_request.urlopen(request, timeout=timeout) as response:
-                body = response.read().decode("utf-8", errors="replace")
                 raw_status = getattr(response, "status", None)
                 status = int(raw_status if raw_status is not None else response.getcode())
-            break
+                body = response.read().decode("utf-8", errors="replace")
         except urllib_error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="replace")
-            raise ExchangeApiError(f"HTTP {exc.code}: {_redact(body, token)[:500]}", "upload_http_failed") from exc
+            try:
+                body = exc.read().decode("utf-8", errors="replace")
+            except OSError:
+                body = ""
+            error = ExchangeApiError(f"HTTP {exc.code}: {_redact(body, token)[:500]}", "upload_http_failed")
+            cause = exc
         except (urllib_error.URLError, TimeoutError, OSError) as exc:
-            if attempt:
-                raise ExchangeApiError(f"网络连接失败: {getattr(exc, 'reason', exc)}", "upload_network_failed") from exc
-            logger.bind(console=False).warning(f"YuanHub 上传传输失败，2 秒后重试一次 path={path!r}, error_type={type(exc).__name__}")
-            time.sleep(2)
-    if not 200 <= status < 300:
-        raise ExchangeApiError(f"HTTP {status}: {_redact(body, token)[:500]}", "upload_http_failed")
+            error, cause = ExchangeApiError("网络连接失败", "upload_network_failed"), exc
+        else:
+            if 200 <= status < 300:
+                break
+            cause = urllib_error.HTTPError(url, status, "upload failed", getattr(response, "headers", None), None)
+            error = ExchangeApiError(f"HTTP {status}: {_redact(body, token)[:500]}", "upload_http_failed")
+        if attempt == len(delays) or not is_retryable_upload_error(cause):
+            raise error from cause
+        delay = delays[attempt]
+        if isinstance(cause, urllib_error.HTTPError) and cause.headers:
+            retry_after = str(cause.headers.get("Retry-After", "")).strip()
+            if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", retry_after):
+                delay = min(max(float(retry_after), delay), 5.0)
+        logger.bind(console=False).warning(
+            f"YuanHub 上传失败，{delay:g} 秒后重试 path={path!r}, error_type={type(cause).__name__}, "
+            f"status={getattr(cause, 'code', None)}"
+        )
+        if cancel_event is None:
+            time.sleep(delay)
+        elif cancel_event.wait(delay):
+            raise error from cause
     try:
         payload = json.loads(body) if body else {}
     except json.JSONDecodeError:
@@ -655,16 +695,22 @@ def read_growth_states(base_url: str, token: str, account_id: str, timeout: floa
     return states
 
 
-def preview_v3_document(document: dict[str, Any], base_url: str, token: str, timeout: float = 15.0) -> dict[str, Any]:
+def preview_v3_document(document: dict[str, Any], base_url: str, token: str, timeout: float = 15.0,
+                        *, cancel_event: Event | None = None) -> dict[str, Any]:
     scrub_v3_equipment(document)
     validate_v3_document(document)
-    return _api_call(document, base_url, token, PREVIEW_PATH, timeout)
+    if cancel_event is None:
+        return _api_call(document, base_url, token, PREVIEW_PATH, timeout)
+    return _api_call(document, base_url, token, PREVIEW_PATH, timeout, cancel_event=cancel_event)
 
 
-def commit_v3_document(document: dict[str, Any], base_url: str, token: str, timeout: float = 15.0) -> dict[str, Any]:
+def commit_v3_document(document: dict[str, Any], base_url: str, token: str, timeout: float = 15.0,
+                       *, cancel_event: Event | None = None) -> dict[str, Any]:
     scrub_v3_equipment(document)
     validate_v3_document(document)
-    return _api_call(document, base_url, token, COMMIT_PATH, timeout)
+    if cancel_event is None:
+        return _api_call(document, base_url, token, COMMIT_PATH, timeout)
+    return _api_call(document, base_url, token, COMMIT_PATH, timeout, cancel_event=cancel_event)
 
 
 def summarize_preview(payload: dict[str, Any]) -> str:

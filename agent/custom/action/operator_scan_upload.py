@@ -13,6 +13,7 @@ from custom.action.inventory_reporting import UploadSettings
 from custom.action.operator_growth_exchange import commit_v3_document, preview_v3_document, summarize_preview
 
 UploadStage = Literal["preview", "commit"]
+_UPLOAD_FUNCTIONS = (preview_v3_document, commit_v3_document)
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,8 @@ class OperatorScanUploadQueue:
                     if stage == "preview":
                         logger.bind(console=False).info(f"AgentInfoCollector: 后台上报开始 record_id={record_id!r}")
                     send = preview_v3_document if stage == "preview" else commit_v3_document
-                    payload = send(document, self._settings.base_url, self._settings.token)
+                    kwargs = {"cancel_event": self._cancel} if any(send is fn for fn in _UPLOAD_FUNCTIONS) else {}
+                    payload = send(document, self._settings.base_url, self._settings.token, **kwargs)
                     detail = summarize_preview(payload) if stage == "preview" else "v3 自动上报 commit 完成"
                     response = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                     response = response.replace(self._settings.token, "<redacted>")

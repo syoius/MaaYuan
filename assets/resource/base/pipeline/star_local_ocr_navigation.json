@@ -23,6 +23,19 @@
     "timeout": 6000,
     "next": []
   },
+  "星石背包-点击主星": {
+    "recognition": {
+      "type": "DirectHit",
+      "param": {
+        "roi": [120, 215, 80, 40]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {}
+    },
+    "on_error": ["stop"]
+  },
   "星石背包-点击辅星": {
     "recognition": {
       "type": "DirectHit",
