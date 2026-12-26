@@ -1,4 +1,6 @@
+from contextlib import nullcontext
 from pathlib import Path
+from threading import current_thread
 from types import MethodType
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -140,7 +142,8 @@ class SwipeIntegrationTests(unittest.TestCase):
         page,image=synthetic_page();clock=Clock();pipelines=[]
         detail=SimpleNamespace(status=SimpleNamespace(succeeded=True),nodes=[SimpleNamespace(action=SimpleNamespace(success=True,raw_detail={}))])
         owner=SimpleNamespace(check=lambda:None,section='main',out=Path(directory),events=[],check_backpack=lambda *args:None,
-             capture=lambda label:image,current_stability=[],context=SimpleNamespace(run_task=lambda node,pipeline:pipelines.append(pipeline) or detail))
+             capture=lambda label:image,current_stability=[],defer_capture_writes=nullcontext,
+             context=SimpleNamespace(run_task=lambda node,pipeline:pipelines.append(pipeline) or detail))
         def legacy(im,*args):owner.current_stability=[{'stable':True},{'stable':True}];return im
         def forward(im,*args):owner.current_stability=[{'stable':True},{'stable':True}];owner.current_forward_stability={'complete':True};return im
         owner.stabilize=Mock(side_effect=legacy);owner.stabilize_forward=Mock(side_effect=forward)
@@ -155,10 +158,11 @@ class SwipeIntegrationTests(unittest.TestCase):
             self.assertEqual((params['duration'],params['end_hold'],params['begin'],params['end']),(600,600,[360,1000,1,1],[360,370,1,1]))
             self.assertEqual(clock.sleeps,[]);self.assertEqual(event['wait_ms'],0.)
             owner.stabilize_forward.assert_called_once();owner.stabilize.assert_not_called()
-    def test_recovery_compensation_and_confirmation_share_swipe_and_settling(self):
+    def test_recovery_correction_and_confirmation_share_swipe_and_settling(self):
         for label,mode,rows,touch,begin,end in (
             ('reverse','recovery',2,332,397,729),
-            ('name-compensation','compensation',0,36,1000,964),
+            ('known-overshoot','frontier_correction',0,62,388,450),
+            ('known-undershoot','frontier_correction',0,246,1000,754),
             ('bottom-confirmation','normal',4,630,1000,370),
             ('page','bridge',1,167,1000,833),
         ):
@@ -188,6 +192,71 @@ class SwipeIntegrationTests(unittest.TestCase):
             self.assertEqual(len(owner.inventories['main'].items),16);self.assertFalse(owner.sections['main']['complete'])
             error=json.loads(next(Path(directory).glob('*stability-error.json')).read_text(encoding='utf-8'))
             self.assertFalse(error['settled']);self.assertIn('stability_checks',error)
+
+
+class BackgroundCaptureTests(unittest.TestCase):
+    def create_session(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        buffer = np.zeros((1280, 720, 3), dtype=np.uint8)
+        job = SimpleNamespace(succeeded=True, get=lambda: buffer)
+        context = SimpleNamespace(tasker=SimpleNamespace(
+            stopping=False, controller=SimpleNamespace(post_screencap=lambda: SimpleNamespace(wait=lambda: job))))
+        with patch.object(production, 'REPO', root), patch.object(production, 'PACKAGED_RUNTIME', root):
+            session = production.FullShadowSession(context, {'shadow': True})
+        self.addCleanup(session.capture_writer.shutdown)
+        return session, buffer
+
+    def test_capture_defers_encoding_then_archives_the_original_pixels(self):
+        session, buffer = self.create_session()
+        png_writer = session.save_capture_png
+        threads = []
+        def trace(name, image):
+            threads.append(current_thread().name)
+            return png_writer(name, image)
+        with patch.object(session, 'save_capture_png', side_effect=trace):
+            with session.defer_capture_writes():
+                buffer[:] = 17
+                first = session.capture('swipe')
+                buffer[:] = 41
+                last = session.capture('stable')
+                self.assertEqual(threads, [])
+                self.assertFalse(first.flags.writeable or last.flags.writeable)
+                self.assertEqual(int(first[0,0,0]), 17)
+            buffer[:] = 90
+            page, _ = synthetic_page()
+            page.update(status='accepted', capture=session.last_capture)
+            session.save_page(page, production.time.perf_counter())
+        for record, pixels in zip(session.captures, (first, last)):
+            stored = production.cv2.imread(str(session.out / record['file']))
+            self.assertTrue(np.array_equal(stored, pixels))
+            self.assertEqual(record['pixel_sha256'], production.hash_image(stored))
+            self.assertIsNotNone(record['png_save_ms'])
+        self.assertTrue(all(thread.startswith('star-capture') for thread in threads))
+        self.assertEqual(len(threads), 2)
+        entry = json.loads((session.out/'pages'/f'{page["sourceImageId"]}.json').read_text(encoding='utf-8'))
+        self.assertEqual(entry['capture'], session.last_capture)
+
+    def test_failed_scan_flushes_other_frames_and_records_the_write_error(self):
+        session, buffer = self.create_session()
+        session.prepare = lambda: buffer
+        png_writer = session.save_capture_png
+        def fail_one(name, image):
+            if name.endswith('-lost.png'):
+                raise OSError('test capture write failure')
+            return png_writer(name, image)
+        def interrupted(*_):
+            session.capture('lost')
+            session.capture('retained')
+            raise RuntimeError('test stability failure')
+        with patch.object(session, 'stabilize', side_effect=interrupted), \
+             patch.object(session, 'save_capture_png', side_effect=fail_one), \
+             patch.object(production, 'NativeStarOcr'):
+            self.assertFalse(session.execute())
+        failure = json.loads((session.out/'error.json').read_text(encoding='utf-8'))
+        self.assertEqual(failure['error'], 'test stability failure')
+        self.assertEqual(failure['capture_write_error'], 'test capture write failure')
+        self.assertIn('png_save_error', session.captures[0])
+        self.assertTrue((session.out/session.captures[1]['file']).is_file())
 
 
 if __name__ == "__main__":

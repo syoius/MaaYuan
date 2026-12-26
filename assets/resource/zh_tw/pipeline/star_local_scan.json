@@ -1,0 +1,34 @@
+{
+  "星石本地OCR-扫描": {
+    "recognition": "DirectHit",
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "StarScanLocal",
+        "custom_action_param": { "scope": "orange" }
+      }
+    },
+    "focus": {
+      "Node.Action.Starting": "正在扫描星石并保存到本地。",
+      "Node.Action.Succeeded": "星石本地扫描完成，结果已保存。",
+      "Node.Action.Failed": "星石本地扫描未完成，已保留确认的卡位和诊断。"
+    },
+    "next": []
+  },
+  "星石背包筛选-打开": {
+    "recognition": { "type": "DirectHit", "param": { "roi": [394, 1154, 31, 20] } },
+    "action": "Click"
+  },
+  "星石背包筛选-橙色": {
+    "recognition": { "type": "DirectHit", "param": { "roi": [339, 629, 37, 20] } },
+    "action": "Click"
+  },
+  "星石背包筛选-确认": {
+    "recognition": { "type": "DirectHit", "param": { "roi": [485, 737, 42, 22] } },
+    "action": "Click"
+  },
+  "星石背包筛选-关闭": {
+    "recognition": { "type": "DirectHit", "param": { "roi": [677, 400, 13, 16] } },
+    "action": "Click"
+  }
+}
