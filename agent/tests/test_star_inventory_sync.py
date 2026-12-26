@@ -127,6 +127,48 @@ class InventorySyncTests(unittest.TestCase):
                     self.assertEqual(json.loads((root / 'latest.json').read_text(encoding='utf-8'))['outcome'],
                                      'cloud_sync_failed')
 
+    def test_account_switch_preserves_legacy_and_separate_failed_batches(self):
+        settings = UploadSettings('test', '', 'https://sync.invalid')
+        argv = SimpleNamespace(custom_action_param='{"output":".","scope":"orange"}')
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                first, second = root / 'first', root / 'second'
+                for batch in (first, second):
+                    sync.write(batch / 'inventory.json', scoped_inventory('orange'))
+                if legacy:
+                    sync.write(first / 'sync-binding.json', dict(account_id='A', base_url=settings.base_url))
+                    sync.write(first / 'inventory-sync.json', sync.compact_inventory(scoped_inventory('orange'), SCAN))
+                    sync.write(root / 'latest.json', dict(directory=first.name, outcome='cloud_sync_failed'))
+
+                with (patch.object(sync, 'REPO', root),
+                      patch.object(sync, 'Context', SimpleNamespace),
+                      patch.object(sync.Library, 'is_agent_server', return_value=True),
+                      patch.object(sync, '_sync_account') as connection,
+                      patch.object(sync, 'FullShadowSession') as scanner,
+                      patch.object(sync, 'post_inventory') as post):
+                    scanner.side_effect = [SimpleNamespace(out=batch, execute=lambda: True)
+                                           for batch in ([second] if legacy else [first, second])]
+
+                    def run(account, success):
+                        connection.return_value = settings, BoundAccount(account, account)
+                        post.return_value = dict(success=success, status='synced' if success else 'cloud_sync_failed',
+                                                 receipt=dict(account_id=account), message='test')
+                        self.assertEqual(sync.StarInventorySync().run(SimpleNamespace(), argv), success)
+                        return post.call_args.args[0]['scan_id']
+
+                    first_id = SCAN if legacy else run('A', False)
+                    second_id = run('B', legacy)
+                    self.assertNotEqual(first_id, second_id)
+                    self.assertCountEqual(
+                        [json.loads(path.read_text(encoding='utf-8'))['directory'] for path in root.glob('pending-*.json')],
+                        [first.name] if legacy else [first.name, second.name])
+                    self.assertEqual(run('A', True), first_id)
+                    if not legacy:
+                        self.assertEqual(run('B', True), second_id)
+                    self.assertEqual(scanner.call_count, 1 if legacy else 2)
+                    self.assertEqual(list(root.glob('pending-*.json')), [])
+
     def test_all_instances_counts_and_no_diagnostics(self):
         payload = sync.compact_inventory(local_inventory(), SCAN)
         self.assertEqual(payload['counts'], dict(main=2, support=1))

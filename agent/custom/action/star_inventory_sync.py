@@ -1,6 +1,7 @@
 """Durable, bound-account HTTP sync for complete and scoped local OCR results."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -144,6 +145,40 @@ def _sync_account(context) -> tuple[UploadSettings, BoundAccount]:
     return settings, get_bound_account(settings, max_attempts=1)
 
 
+def _account_key(base_url: str, account_id: str) -> str:
+    return hashlib.sha256(f'{base_url}\0{account_id}'.encode()).hexdigest()[:24]
+
+
+def _write_latest(root: Path, directory: Path, account_key: str, outcome: str) -> None:
+    write(root / 'latest.json', dict(directory=directory.name, complete=True, account_key=account_key, outcome=outcome))
+
+
+def _pending_directory(root: Path, pending: Path) -> Path | None:
+    legacy = not pending.exists()
+    path = root / 'latest.json' if legacy else pending
+    if not path.exists():
+        return None
+    record = json.loads(path.read_text(encoding='utf-8'))
+    if legacy and ('account_key' in record or record.get('outcome') not in ('cloud_sync_pending', 'cloud_sync_failed')):
+        return None
+    directory = (root / record['directory']).resolve()
+    if directory.parent != root:
+        raise ValueError('invalid pending directory')
+    binding_path = directory / 'sync-binding.json'
+    if not binding_path.is_file():
+        logger.warning('上次扫描未绑定 YuanHub 账号，已保留本地结果，本次重新扫描。')
+        return None
+    if legacy:
+        binding = json.loads(binding_path.read_text(encoding='utf-8'))
+        owner_key = _account_key(binding['base_url'], binding['account_id'])
+        owner_pending = root / f'pending-{owner_key}.json'
+        if not owner_pending.exists():
+            write(owner_pending, dict(directory=directory.name))
+        if owner_pending != pending:
+            return None
+    return directory
+
+
 def _bind_saved_inventory(directory: Path, settings: UploadSettings, account: BoundAccount) -> None:
     binding = dict(account_id=account.id, base_url=settings.base_url)
     binding_path = directory / 'sync-binding.json'
@@ -274,18 +309,14 @@ class StarInventorySync(CustomAction):
             if scan_scope == 'full':
                 diagnostics = start_star_diagnostics(context, params)
             connection = _sync_account(context)
-            latest = json.loads((root / 'latest.json').read_text(encoding='utf-8')) if (root / 'latest.json').exists() else {}
-            if latest.get('outcome') in ('cloud_sync_pending', 'cloud_sync_failed'):
-                pending_directory = (root / latest['directory']).resolve()
-                if pending_directory.parent != root:
-                    raise ValueError('invalid pending directory')
-                if (pending_directory / 'sync-binding.json').is_file():
-                    directory = pending_directory
-                    label = '完整扫描' if scan_scope == 'full' else '该范围扫描'
-                    logger.info(f'正在重试上次{label}的同步，保留原批次编号')
-                else:
-                    logger.warning('上次扫描未绑定 YuanHub 账号，已保留本地结果，本次重新扫描。')
-            if directory is None:
+            settings, account = connection
+            account_key = _account_key(settings.base_url, account.id)
+            pending = root / f'pending-{account_key}.json'
+            directory = _pending_directory(root, pending)
+            if directory is not None:
+                label = '完整扫描' if scan_scope == 'full' else '该范围扫描'
+                logger.info(f'正在重试上次{label}的同步，保留原批次编号')
+            else:
                 session = FullShadowSession(context, params, scan_scope=scan_scope)
                 directory = session.out
                 if not session.execute():
@@ -293,11 +324,13 @@ class StarInventorySync(CustomAction):
                     return False
                 # A restart must not make a newly scanned batch eligible for another account.
                 _bind_saved_inventory(directory, *connection)
+                write(pending, dict(directory=directory.name))
             # A crash or lost response after this write resumes the original scan.
-            write(root / 'latest.json', dict(directory=directory.name, complete=True, outcome='cloud_sync_pending'))
+            _write_latest(root, directory, account_key, 'cloud_sync_pending')
             result = sync_saved_inventory(context, directory, connection, scan_scope=scan_scope)
-            write(root / 'latest.json', dict(directory=directory.name, complete=True, outcome='synced' if result['success'] else 'cloud_sync_failed'))
+            _write_latest(root, directory, account_key, 'synced' if result['success'] else 'cloud_sync_failed')
             if result['success']:
+                pending.unlink()
                 local = json.loads((directory / 'inventory.json').read_text(encoding='utf-8'))
                 logger.info(sync_success_message(local))
             else:
@@ -310,7 +343,7 @@ class StarInventorySync(CustomAction):
             result = dict(success=False, status='cloud_sync_failed', message='同步准备失败：请检查账号和本地完整结果；' + TOKEN_REQUIRED_HINT + '；数据已保留，下次任务重试原批次')
             if directory is not None:
                 write(directory / 'sync-result.json', result)
-                write(root / 'latest.json', dict(directory=directory.name, complete=True, outcome='cloud_sync_failed'))
+                _write_latest(root, directory, account_key, 'cloud_sync_failed')
             logger.error(result['message'])
             return False
         finally:

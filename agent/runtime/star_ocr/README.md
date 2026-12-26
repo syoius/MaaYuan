@@ -20,7 +20,8 @@ Maa OCR Resource。任务复用当前 Context，不创建第二个 Resource 或 
 PlayCover、其他分辨率和跨平台设备行为尚未实机验收。
 
 完整背包结果位于 `debug/star-local-ocr/<run_id>/`，范围扫描结果位于
-`debug/star-local-sync/<scope>/<run_id>/`。每个范围各自维护 `latest.json`。
+`debug/star-local-sync/<scope>/<run_id>/`。每个范围的 `latest.json` 记录最近一次运行。
+同一范围内按服务地址和账号分别保留待重传批次，切换账号后互不影响。
 完整背包的 schemaVersion=2 保留 v1 的主星/辅星实例字段，
 经验部分采用 YuanStar 的 `orangeCount`、`purpleCount`、`whiteCount`、
 `complete`、`warnings`。整体 `complete` 要求主星和辅星完整、背包容量识别可信，
