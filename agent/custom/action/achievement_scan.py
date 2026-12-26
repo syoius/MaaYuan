@@ -21,6 +21,7 @@ from loguru import logger
 from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
 from maa.tasker import TaskerEventSink
+from zhconv import convert
 
 from custom.action.inventory_reporting import (
     ACCOUNT_PATH, AUTH_NODE_NAME, AUTO_UPLOAD_MODE, DEFAULT_BASE_URL, UploadSettings,
@@ -37,8 +38,12 @@ ORDINAL = re.compile(r"(?:[·・．.第–—-])\s*([零〇一二两三四五六
 MAX_SAFE_INTEGER = 2**53 - 1
 
 
+def simplified_text(value):
+    return convert(unicodedata.normalize("NFKC", value), "zh-cn")
+
+
 def normalize(value):
-    text = unicodedata.normalize("NFKC", value).casefold()
+    text = simplified_text(value).casefold()
     return "".join(char for char in text if char.isalnum())
 
 
@@ -61,7 +66,7 @@ class CatalogMatcher:
         title_key, condition_key = match_key(title), match_key(condition)
         if not condition_key:
             return None
-        ordinal = ORDINAL.search(title)
+        ordinal = ORDINAL.search(simplified_text(title))
         numbers = DIGITS.findall(condition_key)
         candidates = []
         for entry, name, rule in self.rows:
@@ -72,7 +77,7 @@ class CatalogMatcher:
                 continue
             if self.rules[condition_key] and condition_key != rule:
                 continue
-            candidate_ordinal = ORDINAL.search(entry[0])
+            candidate_ordinal = ORDINAL.search(simplified_text(entry[0]))
             if ordinal and (not candidate_ordinal or ordinal[1] != candidate_ordinal[1]):
                 continue
             if title_key and DIGITS.findall(title_key) != DIGITS.findall(name):
@@ -210,7 +215,7 @@ def gold_border(image, heading_y):
 
 
 def hidden_row(title, condition):
-    return "达成成就后解锁" in normalize(condition) or "達成成就後解鎖" in normalize(condition) or "??" in unicodedata.normalize("NFKC", title)
+    return "达成成就后解锁" in normalize(condition) or "??" in unicodedata.normalize("NFKC", title)
 
 
 def hidden_offsets(lines):
