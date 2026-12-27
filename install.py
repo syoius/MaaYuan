@@ -68,7 +68,7 @@ def install_agent():
         working_dir / "agent",
         installed_agent_path,
         dirs_exist_ok=True,
-        ignore=shutil.ignore_patterns("tests"),
+        ignore=shutil.ignore_patterns("tests", "achievements.*.remote.json"),
     )
 
     with open(install_path / "interface.json", "r", encoding="utf-8") as f:

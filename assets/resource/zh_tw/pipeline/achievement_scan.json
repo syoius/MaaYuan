@@ -1,0 +1,943 @@
+{
+  "成就扫描-启动": {
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "start",
+          "game": "dhy"
+        }
+      }
+    },
+    "next": [
+      "成就扫描-选择范围"
+    ]
+  },
+  "成就扫描-结束": {
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "finish"
+        }
+      }
+    },
+    "next": [
+      "stop"
+    ]
+  },
+  "成就扫描-确认金兰之义": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-1.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    }
+  },
+  "成就扫描-前往金兰之义": {
+    "timeout": 10000,
+    "next": [
+      "成就扫描-奖励弹窗停止",
+      "成就扫描-读取金兰之义",
+      "成就扫描-切换到金兰之义",
+      "成就扫描-进入金兰之义",
+      "[JumpBack]找到入口-成就",
+      "[JumpBack]点击头像",
+      "[JumpBack]返回主界面左半屏"
+    ],
+    "on_error": [
+      "成就扫描-跳过金兰之义"
+    ]
+  },
+  "成就扫描-读取金兰之义": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-1.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "scan",
+          "section": 1
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往恋念缠绵"
+    ]
+  },
+  "成就扫描-跳过金兰之义": {
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "skip",
+          "section": 1
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往恋念缠绵"
+    ]
+  },
+  "成就扫描-进入金兰之义": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": [
+          "^成就$"
+        ],
+        "roi": [
+          125,
+          692,
+          172,
+          240
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          367,
+          208
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取金兰之义",
+      "[JumpBack]成就扫描-进入金兰之义"
+    ],
+    "on_error": [
+      "成就扫描-跳过金兰之义"
+    ]
+  },
+  "成就扫描-切换到金兰之义": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-1.png",
+          "achievement_scan/category-2.png",
+          "achievement_scan/category-3.png",
+          "achievement_scan/category-4.png",
+          "achievement_scan/category-5.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          55,
+          357
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取金兰之义",
+      "[JumpBack]成就扫描-切换到金兰之义"
+    ],
+    "on_error": [
+      "成就扫描-跳过金兰之义"
+    ]
+  },
+  "成就扫描-确认恋念缠绵": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-2.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    }
+  },
+  "成就扫描-前往恋念缠绵": {
+    "timeout": 10000,
+    "next": [
+      "成就扫描-读取恋念缠绵",
+      "成就扫描-切换到恋念缠绵"
+    ],
+    "on_error": [
+      "成就扫描-跳过恋念缠绵"
+    ]
+  },
+  "成就扫描-读取恋念缠绵": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-2.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "scan",
+          "section": 2
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往绣衣天下"
+    ]
+  },
+  "成就扫描-跳过恋念缠绵": {
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "skip",
+          "section": 2
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往绣衣天下"
+    ]
+  },
+  "成就扫描-进入恋念缠绵": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": [
+          "^成就$"
+        ],
+        "roi": [
+          125,
+          692,
+          172,
+          240
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          512,
+          404
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取恋念缠绵",
+      "[JumpBack]成就扫描-进入恋念缠绵"
+    ],
+    "on_error": [
+      "成就扫描-跳过恋念缠绵"
+    ]
+  },
+  "成就扫描-切换到恋念缠绵": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-1.png",
+          "achievement_scan/category-2.png",
+          "achievement_scan/category-3.png",
+          "achievement_scan/category-4.png",
+          "achievement_scan/category-5.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          94,
+          462
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取恋念缠绵",
+      "[JumpBack]成就扫描-切换到恋念缠绵"
+    ],
+    "on_error": [
+      "成就扫描-跳过恋念缠绵"
+    ]
+  },
+  "成就扫描-确认绣衣天下": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-3.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    }
+  },
+  "成就扫描-前往绣衣天下": {
+    "timeout": 10000,
+    "next": [
+      "成就扫描-读取绣衣天下",
+      "成就扫描-切换到绣衣天下"
+    ],
+    "on_error": [
+      "成就扫描-跳过绣衣天下"
+    ]
+  },
+  "成就扫描-读取绣衣天下": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-3.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "scan",
+          "section": 3
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往日理万机"
+    ]
+  },
+  "成就扫描-跳过绣衣天下": {
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "skip",
+          "section": 3
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往日理万机"
+    ]
+  },
+  "成就扫描-进入绣衣天下": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": [
+          "^成就$"
+        ],
+        "roi": [
+          125,
+          692,
+          172,
+          240
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          556,
+          668
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取绣衣天下",
+      "[JumpBack]成就扫描-进入绣衣天下"
+    ],
+    "on_error": [
+      "成就扫描-跳过绣衣天下"
+    ]
+  },
+  "成就扫描-切换到绣衣天下": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-1.png",
+          "achievement_scan/category-2.png",
+          "achievement_scan/category-3.png",
+          "achievement_scan/category-4.png",
+          "achievement_scan/category-5.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          111,
+          578
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取绣衣天下",
+      "[JumpBack]成就扫描-切换到绣衣天下"
+    ],
+    "on_error": [
+      "成就扫描-跳过绣衣天下"
+    ]
+  },
+  "成就扫描-确认日理万机": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-4.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    }
+  },
+  "成就扫描-前往日理万机": {
+    "timeout": 10000,
+    "next": [
+      "成就扫描-读取日理万机",
+      "成就扫描-切换到日理万机"
+    ],
+    "on_error": [
+      "成就扫描-跳过日理万机"
+    ]
+  },
+  "成就扫描-读取日理万机": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-4.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "scan",
+          "section": 4
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往刀光剑影"
+    ]
+  },
+  "成就扫描-跳过日理万机": {
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "skip",
+          "section": 4
+        }
+      }
+    },
+    "next": [
+      "成就扫描-前往刀光剑影"
+    ]
+  },
+  "成就扫描-进入日理万机": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": [
+          "^成就$"
+        ],
+        "roi": [
+          125,
+          692,
+          172,
+          240
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          489,
+          912
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取日理万机",
+      "[JumpBack]成就扫描-进入日理万机"
+    ],
+    "on_error": [
+      "成就扫描-跳过日理万机"
+    ]
+  },
+  "成就扫描-切换到日理万机": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-1.png",
+          "achievement_scan/category-2.png",
+          "achievement_scan/category-3.png",
+          "achievement_scan/category-4.png",
+          "achievement_scan/category-5.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          94,
+          696
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取日理万机",
+      "[JumpBack]成就扫描-切换到日理万机"
+    ],
+    "on_error": [
+      "成就扫描-跳过日理万机"
+    ]
+  },
+  "成就扫描-确认刀光剑影": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-5.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    }
+  },
+  "成就扫描-前往刀光剑影": {
+    "timeout": 10000,
+    "next": [
+      "成就扫描-读取刀光剑影",
+      "成就扫描-切换到刀光剑影"
+    ],
+    "on_error": [
+      "成就扫描-跳过刀光剑影"
+    ]
+  },
+  "成就扫描-读取刀光剑影": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-5.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "scan",
+          "section": 5
+        }
+      }
+    },
+    "next": [
+      "成就扫描-结束"
+    ]
+  },
+  "成就扫描-跳过刀光剑影": {
+    "action": {
+      "type": "Custom",
+      "param": {
+        "custom_action": "AchievementScan",
+        "custom_action_param": {
+          "phase": "skip",
+          "section": 5
+        }
+      }
+    },
+    "next": [
+      "成就扫描-结束"
+    ]
+  },
+  "成就扫描-进入刀光剑影": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "expected": [
+          "^成就$"
+        ],
+        "roi": [
+          125,
+          692,
+          172,
+          240
+        ]
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          277,
+          1087
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取刀光剑影",
+      "[JumpBack]成就扫描-进入刀光剑影"
+    ],
+    "on_error": [
+      "成就扫描-跳过刀光剑影"
+    ]
+  },
+  "成就扫描-切换到刀光剑影": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/category-1.png",
+          "achievement_scan/category-2.png",
+          "achievement_scan/category-3.png",
+          "achievement_scan/category-4.png",
+          "achievement_scan/category-5.png"
+        ],
+        "roi": [
+          403,
+          136,
+          152,
+          112
+        ],
+        "threshold": 0.64
+      }
+    },
+    "action": {
+      "type": "Click",
+      "param": {
+        "target": [
+          48,
+          809
+        ]
+      }
+    },
+    "post_wait_freezes": {
+      "time": 250,
+      "target": [
+        190,
+        135,
+        515,
+        880
+      ],
+      "timeout": 1700
+    },
+    "max_hit": 2,
+    "timeout": 3500,
+    "next": [
+      "成就扫描-读取刀光剑影",
+      "[JumpBack]成就扫描-切换到刀光剑影"
+    ],
+    "on_error": [
+      "成就扫描-跳过刀光剑影"
+    ]
+  },
+  "成就扫描-识别列表文字": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          207,
+          343,
+          314,
+          682
+        ],
+        "threshold": 0.3,
+        "expected": [],
+        "replace": []
+      }
+    }
+  },
+  "成就扫描-补读成就文字": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          207,
+          343,
+          425,
+          682
+        ],
+        "threshold": 0.3,
+        "expected": [],
+        "replace": []
+      }
+    }
+  },
+  "成就扫描-匹配绣衣章": {
+    "recognition": {
+      "type": "TemplateMatch",
+      "param": {
+        "template": [
+          "achievement_scan/stamp.png"
+        ],
+        "roi": [
+          517,
+          343,
+          178,
+          682
+        ],
+        "threshold": [
+          0.95
+        ],
+        "method": 3,
+        "green_mask": true
+      }
+    }
+  },
+  "成就扫描-奖励弹窗停止": {
+    "recognition": {
+      "type": "OCR",
+      "param": {
+        "roi": [
+          165,
+          245,
+          400,
+          220
+        ],
+        "expected": [
+          "获得奖励",
+          "獲得獎勵"
+        ]
+      }
+    },
+    "action": {
+      "type": "StopTask"
+    }
+  },
+  "成就扫描-选择范围": {
+    "attach": {
+      "scope": "全部"
+    },
+    "next": [
+      "成就扫描-前往金兰之义"
+    ],
+    "timeout": 10000
+  }
+}
