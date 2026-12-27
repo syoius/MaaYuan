@@ -1,6 +1,7 @@
 from .general import *
 from .autoanswer import *
 from .copilotinfo import *
+from .dragon_smart import DragonSmartAction
 from .his_rumors_priority import *
 from .monopoly import *
 from .general_autoanswer import *
@@ -30,6 +31,7 @@ __all__ = [
     "ChonglouRecords",
     "AutoAnswer",
     "CopilotInfo",
+    "DragonSmartAction",
     "DownRestart",
     "MonopolySetShipDestination",
     "GeneralAutoAnswer",
