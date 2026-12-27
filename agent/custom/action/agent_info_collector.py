@@ -42,10 +42,12 @@ from custom.action.operator_growth_exchange import (
     _operator_rarity,
     build_v3_document,
     discover_v3_schema,
+    is_retryable_upload_error,
     read_growth_states,
     scrub_v3_equipment,
     set_operator_catalog,
     stable_scan_id,
+    upload_http_status,
     upload_response_verified,
     validate_v3_document,
     write_v3_document,
@@ -512,25 +514,37 @@ class CollectorConfigError(ValueError):
 def _sync_failure_reason(error: Exception) -> str:
     cause = error.__cause__ or error
     message = str(error)
-    status = getattr(cause, "code", None)
-    if status == 401 or "HTTP 401" in message:
+    code = getattr(error, "code", None)
+    if code == "upload_rejected":
+        return "服务未接受这份数据，请核对采集信息"
+    status = upload_http_status(error)
+    if status == 401:
         return "连接码无效或已被删除；" + TOKEN_REQUIRED_HINT
-    if status == 403 or "HTTP 403" in message:
+    if status == 403:
         return "连接码权限不足或绑定账号不匹配"
-    if status == 429 or "HTTP 429" in message:
+    if status == 429:
         return "请求过于频繁，请稍后再试"
+    if code == "upload_http_failed":
+        if status == 409:
+            return "数据状态冲突，未写入，请核对后重试"
+        if status in (400, 422):
+            return "上传数据未通过服务端校验，请核对采集信息"
+        if status is not None and 400 <= status < 500 and status != 408:
+            return f"服务拒绝了本次请求（HTTP {status}），请检查客户端与服务版本"
+        return "服务暂时不可用，请稍后再试"
     if isinstance(cause, TimeoutError) or isinstance(getattr(cause, "reason", None), TimeoutError):
         return "网络超时，请检查网络连接"
-    if getattr(error, "code", None) == "upload_network_failed" or "网络连接失败" in message:
+    if code == "upload_network_failed" or "网络连接失败" in message:
         return "网络连接失败，请检查网络连接"
     if TOKEN_REQUIRED_HINT in message:
         return TOKEN_REQUIRED_HINT
     if getattr(error, "reason", None) == "upload_auth_missing" or "token" in message.lower():
         return "连接配置不可用，请检查服务地址；" + TOKEN_REQUIRED_HINT
-    return {
-        "upload_http_failed": "服务暂时不可用，请稍后再试",
-        "upload_rejected": "服务未接受这份数据，请核对采集信息",
-    }.get(getattr(error, "code", None), "服务响应异常，请稍后再试")
+    return "服务响应异常，请稍后再试"
+
+
+def _upload_recovery(output_name: str) -> str:
+    return f"本地已保存至 {output_name or 'YuanHubMyBox.json'}，可用「仅当前一位」补扫，或在 YuanHub 密探名册导入该文件"
 
 
 def _collection_failure_reason(error: Exception, stage: str = "") -> str:
@@ -2535,6 +2549,7 @@ class _AgentInfoReader:
 
     def run(self) -> bool:
         self._console_progress = {}
+        self._console_names: dict[str, str] = {}
         self._rarity_skipped = set()
         try:
             self.context.run_task("进入界面-密探")
@@ -2558,7 +2573,8 @@ class _AgentInfoReader:
         )
         exchange_records = self._load_records() if resume_enabled else []
         origin_key: Optional[str] = None
-        for _ in range(self.max_operators):
+        scan_limit = 0 if self.params.get("scan_single") else self.params.get("scan_limit", 0)
+        for _ in range(min(self.max_operators, scan_limit) if scan_limit else self.max_operators):
             logger.bind(console=False).info(f"AgentInfoCollector: 开始读取第 {_ + 1} 位密探")
             attempt = 0
             key = None
@@ -2608,6 +2624,9 @@ class _AgentInfoReader:
                     raise
 
             if completed_circle or self.params.get("scan_single", False):
+                break
+            if _ + 1 == scan_limit:
+                logger.info(f"已扫描 {scan_limit} 位密探，按设定停止扫描")
                 break
 
             try:
@@ -2952,7 +2971,10 @@ class _AgentInfoReader:
         if review_labels:
             message += f"（{'、'.join(review_labels)}需核对）"
         progress = getattr(self, "_console_progress", {})
-        progress[self._record_key(record)] = (False, bool(review_labels))
+        key = self._record_key(record)
+        self._console_names = getattr(self, "_console_names", {})
+        self._console_names[key] = name
+        progress[key] = (False, bool(review_labels))
         self._console_progress = progress
         logger.info(message)
 
@@ -2965,29 +2987,37 @@ class _AgentInfoReader:
             return False
         entry = entries[0]
         operator_id = entry.get("operator_id", "")
+        name = self._console_name(entry)
         try:
             if self._upload_queue is None:
                 if self._upload_settings is None:
                     raise CollectorConfigError("密探上报认证未初始化；" + TOKEN_REQUIRED_HINT, "upload_auth_missing")
                 self._pending_uploads = {}
                 self._latest_upload_ids = {}
+                self._deferred_retry_uploads = {}
                 self._upload_queue = OperatorScanUploadQueue(
                     self._upload_settings, commit=bool(self.params.get("commit", True))
                 )
             record_id = document["records"][0]["record_id"]
             key = self._record_key(entry)
             self._pending_uploads[record_id] = {
-                "key": key, "name": self._console_name(entry), "operator_id": operator_id,
+                "key": key, "name": name, "operator_id": operator_id, "document": copy.deepcopy(document),
                 "client_review_count": sum(any(value != "ready" for value in item.get("section_status", {}).values()) for item in entries),
             }
-            self._latest_upload_ids[key] = record_id
             self._upload_queue.enqueue(document)
+            self._latest_upload_ids[key] = record_id
+            self._deferred_retry_uploads.pop(key, None)
+            self._console_names = getattr(self, "_console_names", {})
+            self._console_names[key] = name
             return True
         except Exception as exc:
-            self._report_upload_failure(exc, "preview", operator_id)
+            self._report_upload_failure(exc, "preview", operator_id, name)
             return False
 
-    def _report_upload_failure(self, exc: Exception, stage: str, operator_id: str) -> None:
+    def _upload_hint(self) -> str:
+        return _upload_recovery(self._output_path().name if getattr(self, "params", {}).get("output") else "")
+
+    def _report_upload_failure(self, exc: Exception, stage: str, operator_id: str, name: str = "") -> None:
         code = exc.code if isinstance(exc, ExchangeApiError) else "collector_exception" if isinstance(exc, CollectorConfigError) else "upload_response_unverified"
         reason = {
             "upload_network_failed": "upload_network_error",
@@ -2997,17 +3027,30 @@ class _AgentInfoReader:
         }.get(code, getattr(exc, "reason", None))
         diagnostic_call(self._toolbox_diagnostics, "issue", code, stage, operator_id=operator_id,
                         exception=exc, reason=reason, errors=exc.blocking_errors if isinstance(exc, ExchangeApiError) else ())
-        logger.bind(console=False).warning(f"AgentInfoCollector: v3 自动上报失败，文档已保存: {exc}")
-        logger.warning(f"同步到 YuanHub 失败：{_sync_failure_reason(exc)}；本地记录已保存，可稍后重新同步")
+        detail = str(exc)
+        token = self._upload_settings.token if self._upload_settings is not None else ""
+        if token:
+            detail = detail.replace(token, "<redacted>")
+        logger.bind(console=False).warning(f"AgentInfoCollector: v3 自动上报失败，文档已保存 ({code}): {detail}")
+        prefix = f"{name} " if name else ""
+        logger.warning(f"{prefix}同步到 YuanHub 失败：{_sync_failure_reason(exc)}；{self._upload_hint()}")
 
     def _drain_upload_results(self) -> None:
         if self._upload_queue is None:
             return
+        self._deferred_retry_uploads = getattr(self, "_deferred_retry_uploads", {})
         for result in self._upload_queue.take_results():
             pending = self._pending_uploads[result.record_id]
+            key = pending["key"]
+            latest = self._latest_upload_ids.get(key) == result.record_id
             synced = server_review = False
             if isinstance(result, UploadFailure):
-                self._report_upload_failure(result.error, result.stage, pending["operator_id"])
+                if latest:
+                    retrying = self._deferred_retry_uploads.pop(key, None) is not None
+                    if not retrying and is_retryable_upload_error(result.error) and not self._should_stop():
+                        self._deferred_retry_uploads[key] = (pending, result)
+                    else:
+                        self._report_upload_failure(result.error, result.stage, pending["operator_id"], pending["name"])
             else:
                 diagnostic_call(self._toolbox_diagnostics, "upload_response", result.payload, result.stage,
                                 operator_id=pending["operator_id"], client_review_count=pending["client_review_count"])
@@ -3016,15 +3059,18 @@ class _AgentInfoReader:
                         continue
                     diagnostic_call(self._toolbox_diagnostics, "issue", "upload_response_unverified", "commit",
                                     operator_id=pending["operator_id"], reason="upload_response_invalid")
+                    if latest:
+                        self._deferred_retry_uploads.pop(key, None)
                 else:
                     synced = upload_response_verified(result.payload)
                     data = result.payload.get("data", result.payload) if isinstance(result.payload, dict) else {}
                     if isinstance(data, dict):
                         server_review = any(type(data.get(key)) is int and data[key] > 0 for key in ("partial", "review"))
-                    if not synced:
-                        logger.warning("同步到 YuanHub 的结果未能确认；本地记录已保存，可稍后重新同步")
-            key = pending["key"]
-            if self._latest_upload_ids.get(key) == result.record_id:
+                    if latest:
+                        self._deferred_retry_uploads.pop(key, None)
+                        if not synced:
+                            logger.warning(f"{pending['name']} 同步到 YuanHub 的结果未能确认；{self._upload_hint()}")
+            if latest:
                 progress = getattr(self, "_console_progress", {})
                 local_review = progress.get(key, (False, bool(pending["client_review_count"])))[1]
                 progress[key] = (synced, local_review or server_review)
@@ -3045,9 +3091,27 @@ class _AgentInfoReader:
         try:
             self._upload_queue.finish(poll_stop)
             self._drain_upload_results()
+            deferred = self._deferred_retry_uploads
+            if deferred and len(self._latest_upload_ids) >= 2 and not self._should_stop():
+                logger.info(f"正在重新同步本轮失败的 {len(deferred)} 位密探…")
+                self._upload_queue = OperatorScanUploadQueue(
+                    self._upload_settings, commit=bool(self.params.get("commit", True))
+                )
+                for pending, failure in list(deferred.values()):
+                    if self._should_stop():
+                        break
+                    self._pending_uploads[failure.record_id] = pending
+                    self._upload_queue.enqueue(pending["document"])
+                self._upload_queue.finish(poll_stop)
+                self._drain_upload_results()
+            # Terminal results remove their entries. Cancelled or skipped retries retain the original failure.
+            for pending, failure in list(deferred.values()):
+                self._report_upload_failure(failure.error, failure.stage, pending["operator_id"], pending["name"])
         finally:
             self._upload_queue = None
             self._pending_uploads.clear()
+            self._latest_upload_ids.clear()
+            getattr(self, "_deferred_retry_uploads", {}).clear()
 
 
 @AgentServer.custom_action("AgentInfoCollector")
@@ -3070,6 +3134,7 @@ class AgentInfoCollector(CustomAction):
             ("密探采集本地文件配置", ("output",)),
             ("密探采集单人配置", ("scan_single",)),
             ("密探采集起点配置", ("start_from_current",)),
+            ("密探采集数量配置", ("scan_limit",)),
             ("密探采集重试配置", ("max_retries",)),
             ("密探采集养成筛选配置", ("active_only",)),
             ("密探采集稀有度配置", ("min_rarity",)),
@@ -3088,6 +3153,15 @@ class AgentInfoCollector(CustomAction):
             logger.bind(console=False).warning(f"AgentInfoCollector: 非法 min_rarity={min_rarity!r}，按 3 处理")
             min_rarity = 3
         params["min_rarity"] = min_rarity
+        raw_scan_limit = params.get("scan_limit", 0)
+        try:
+            scan_limit = int(raw_scan_limit) if type(raw_scan_limit) in (int, str) else -1
+        except ValueError:
+            scan_limit = -1
+        if scan_limit < 0:
+            logger.bind(console=False).warning(f"AgentInfoCollector: 非法 scan_limit={raw_scan_limit!r}，按 0 处理")
+            scan_limit = 0
+        params["scan_limit"] = scan_limit
         reader = None
         settings = None
         diagnostics = start_diagnostics(context, params)
@@ -3104,6 +3178,8 @@ class AgentInfoCollector(CustomAction):
                 success = _AgentInfoReader(context, params).run_name_comparison()
                 return CustomAction.RunResult(success=success)
             scan_range = "当前密探" if params.get("scan_single") else "从当前密探开始" if params.get("start_from_current") else "全部密探"
+            if scan_limit and not params.get("scan_single"):
+                scan_range += f"，前 {scan_limit} 位"
             if params.get("active_only"):
                 scan_range += "，仅养成中密探"
             if min_rarity > 3:
@@ -3147,6 +3223,14 @@ class AgentInfoCollector(CustomAction):
                 if min_rarity > 3:
                     summary += f"，跳过 {skipped} 位"
                 logger.info(summary)
+                if params.get("upload") and synced < len(progress):
+                    names = getattr(reader, "_console_names", {})
+                    missing = [names.get(key, "未确认姓名的密探") for key, value in progress.items() if not value[0]]
+                    listing = "、".join(missing[:10])
+                    if len(missing) > 10:
+                        listing += f"等 {len(missing)} 位"
+                    output_name = Path(str(params.get("output") or "YuanHubMyBox.json")).name
+                    logger.warning(f"未同步密探：{listing}；{_upload_recovery(output_name)}")
             if not success and reader._failure_diagnostics is not None and not reader._should_stop():
                 with logger.contextualize(console=False):
                     reader._failure_diagnostics.save_failure("task_failed")

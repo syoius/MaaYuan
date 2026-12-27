@@ -240,12 +240,17 @@ class ExperienceBookStockReportingTests(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertEqual(len(controller.clicks), 1)
 
-    def test_interface_wires_reporting_into_daily_wrap_up(self):
+    def test_daily_wrap_up_does_not_implicitly_enable_reporting(self):
         interface = json.loads(
             (REPO_ROOT / "assets" / "interface.json").read_text(encoding="utf-8")
         )
         task = next(task for task in interface["task"] if task["name"] == "🔶 日常收尾")
-        self.assertIn("记录奖励内容及数量", task["option"])
+        self.assertIn("首位密探升级", task["option"])
+        self.assertNotIn("记录奖励内容及数量", task["option"])
+        upgrade = interface["option"]["首位密探升级"]
+        enabled = next(case for case in upgrade["cases"] if case["name"] == "Yes")
+        self.assertNotIn("记录奖励内容及数量", enabled.get("option", []))
+        self.assertEqual(enabled["pipeline_override"]["密探升级启动"], {"enabled": True})
 
         recording = interface["option"]["记录奖励内容及数量"]
         yes = next(case for case in recording["cases"] if case["name"] == "Yes")

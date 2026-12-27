@@ -112,7 +112,7 @@ class ScanDiagnosticsTests(unittest.TestCase):
         ):
             with self.subTest(outcome=outcome, stopped=stopped):
                 diagnostics = Mock()
-                reader = Mock(_failure_diagnostics=diagnostics, _console_progress={})
+                reader = Mock(_failure_diagnostics=diagnostics, _console_progress={}, _rarity_skipped=set())
                 reader._should_stop.return_value = stopped
                 if isinstance(outcome, Exception):
                     reader.run.side_effect = outcome

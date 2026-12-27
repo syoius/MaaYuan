@@ -45,6 +45,9 @@
   "密探采集起点配置": {
     "attach": { "start_from_current": false }
   },
+  "密探采集数量配置": {
+    "attach": { "scan_limit": 0 }
+  },
   "密探采集重试配置": {
     "attach": { "max_retries": 2 }
   },

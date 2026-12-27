@@ -31,19 +31,143 @@ def local_inventory():
         'support': dict(complete=True, count=1, items=[support])},
         experience=dict(complete=True, structured=True, orangeCount=0, purpleCount=525, whiteCount=91))
 
+def scoped_inventory(scope):
+    local = local_inventory()
+    local.update(schemaVersion=1, mode='local-filtered-star-scan', scope=session.custom_inventory_scope(scope),
+                 bag=dict(complete=True, currentCount=238, capacity=270))
+    local['sections']['support']['items'][0]['quality'] = '橙'
+    if scope == 'orange_with_purple_main':
+        main = local['sections']['main']
+        main['items'].append(dict(section='main', name='武曲', quality='紫', level=20))
+        main['count'] += 1
+    return local
+
+
 class InventorySyncTests(unittest.TestCase):
+    def test_scoped_payload_keeps_the_game_total_separate_from_selected_counts(self):
+        for scope, main_count in (('orange', 2), ('orange_with_purple_main', 3)):
+            with self.subTest(scope=scope):
+                local = scoped_inventory(scope)
+                payload = sync.compact_inventory(local, SCAN)
+                self.assertEqual(payload['version'], 2)
+                self.assertEqual(payload['scope'], scope)
+                self.assertEqual(payload['counts'], dict(main=main_count, support=1))
+                self.assertEqual(payload['bag'], dict(current_count=238, capacity=270))
+                self.assertEqual(payload['experience'], dict(orange=0, purple=525, white=91))
+                self.assertIn('本次同步主星', sync.sync_success_message(local))
+                self.assertNotIn('背包3/270', sync.sync_success_message(local))
+                local['sections']['support']['items'][0]['quality'] = '紫'
+                with self.assertRaisesRegex(ValueError, '超出本次扫描范围'):
+                    sync.compact_inventory(local, SCAN)
+
+    def test_pending_scoped_upload_retries_only_scoped_endpoint_with_same_batch(self):
+        calls = []
+
+        def open_request(request, *, timeout):
+            calls.append((request.full_url, request.data))
+            if len(calls) == 1:
+                raise HTTPError(request.full_url, 404, 'old server', {}, BytesIO(b'{}'))
+            payload = json.loads(request.data)
+            return BytesIO(json.dumps(dict(data=dict(
+                status='synced', scan_id=payload['scan_id'], account_id='test', generation=1,
+            ))).encode('utf-8'))
+
+        scope = 'orange_with_purple_main'
+        settings = UploadSettings('自动上报', 'isolated-test-token', 'https://sync.invalid')
+        context = object()
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(sync, 'read_upload_settings', return_value=settings) as read_settings,
+              patch.object(sync, 'get_bound_account', return_value=BoundAccount('test', 'test')),
+              patch.object(sync.urllib_request, 'build_opener', return_value=SimpleNamespace(open=open_request))):
+            root = Path(directory)
+            (root / 'inventory.json').write_text(json.dumps(scoped_inventory(scope)), encoding='utf-8')
+            first = sync.sync_saved_inventory(context, root, scan_scope=scope)
+            self.assertFalse(first['success'])
+            self.assertIn('尚未支持按范围同步', first['message'])
+            with self.assertRaisesRegex(ValueError, '与所选扫描范围不一致'):
+                sync.sync_saved_inventory(context, root, scan_scope='orange')
+            with patch.object(sync, 'get_bound_account', return_value=BoundAccount('other', 'other')):
+                with self.assertRaisesRegex(ValueError, '连接账号或服务地址已变化'):
+                    sync.sync_saved_inventory(context, root, scan_scope=scope)
+                self.assertEqual(len(calls), 1)
+            self.assertTrue(sync.sync_saved_inventory(context, root, scan_scope=scope)['success'])
+            read_settings.assert_called_with(context)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0], calls[1])
+            self.assertEqual(calls[0][0], 'https://sync.invalid/open-api/star/inventory-sync/scoped')
+
     def test_task_resumes_pending_batch_without_rescanning_and_reports_failure(self):
         class Context:
             pass
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory); batch = root / 'saved'; batch.mkdir()
-            (root / 'latest.json').write_text(json.dumps(dict(directory='saved', outcome='cloud_sync_failed')), encoding='utf-8')
-            with patch.object(sync, 'REPO', root), patch.object(sync, 'Context', Context), patch.object(sync.Library, 'is_agent_server', return_value=True), patch.object(sync, 'FullShadowSession') as scanner, patch.object(sync, 'sync_saved_inventory', return_value=dict(success=False, message='permission required')) as send:
-                result = sync.StarInventorySync().run(Context(), SimpleNamespace(custom_action_param=json.dumps(dict(output='.', shadow=True))))
-                self.assertFalse(result)
-                scanner.assert_not_called()
-                self.assertEqual(send.call_args.args[1], batch)
-                self.assertEqual(json.loads((root / 'latest.json').read_text(encoding='utf-8'))['outcome'], 'cloud_sync_failed')
+
+        settings = UploadSettings('自动上报', 'isolated-test-token', 'https://sync.invalid')
+        for scope in ('full', 'orange', 'orange_with_purple_main'):
+            with self.subTest(scope=scope), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                batch = root / 'saved'
+                batch.mkdir()
+                sync.write(batch / 'sync-binding.json', dict(account_id='test', base_url=settings.base_url))
+                sync.write(root / 'latest.json', dict(directory='saved', outcome='cloud_sync_failed'))
+                argv = SimpleNamespace(custom_action_param=json.dumps(dict(output='.', shadow=True, scope=scope)))
+                with (patch.object(sync, 'REPO', root),
+                      patch.object(sync, 'Context', Context),
+                      patch.object(sync.Library, 'is_agent_server', return_value=True),
+                      patch.object(sync, 'read_upload_settings', return_value=settings),
+                      patch.object(sync, 'get_bound_account', return_value=BoundAccount('test', 'test')),
+                      patch.object(sync, 'start_star_diagnostics', return_value=None) as diagnostics,
+                      patch.object(sync, 'FullShadowSession') as scanner,
+                      patch.object(sync, 'sync_saved_inventory', return_value=dict(success=False, message='permission required')) as send):
+                    self.assertFalse(sync.StarInventorySync().run(Context(), argv))
+                    scanner.assert_not_called()
+                    send.assert_called_once()
+                    self.assertEqual(send.call_args.args[1], batch)
+                    self.assertEqual(send.call_args.args[2], (settings, BoundAccount('test', 'test')))
+                    self.assertEqual(send.call_args.kwargs['scan_scope'], scope)
+                    self.assertEqual(diagnostics.call_count, int(scope == 'full'))
+                    self.assertEqual(json.loads((root / 'latest.json').read_text(encoding='utf-8'))['outcome'],
+                                     'cloud_sync_failed')
+
+    def test_account_switch_preserves_legacy_and_separate_failed_batches(self):
+        settings = UploadSettings('test', '', 'https://sync.invalid')
+        argv = SimpleNamespace(custom_action_param='{"output":".","scope":"orange"}')
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                first, second = root / 'first', root / 'second'
+                for batch in (first, second):
+                    sync.write(batch / 'inventory.json', scoped_inventory('orange'))
+                if legacy:
+                    sync.write(first / 'sync-binding.json', dict(account_id='A', base_url=settings.base_url))
+                    sync.write(first / 'inventory-sync.json', sync.compact_inventory(scoped_inventory('orange'), SCAN))
+                    sync.write(root / 'latest.json', dict(directory=first.name, outcome='cloud_sync_failed'))
+
+                with (patch.object(sync, 'REPO', root),
+                      patch.object(sync, 'Context', SimpleNamespace),
+                      patch.object(sync.Library, 'is_agent_server', return_value=True),
+                      patch.object(sync, '_sync_account') as connection,
+                      patch.object(sync, 'FullShadowSession') as scanner,
+                      patch.object(sync, 'post_inventory') as post):
+                    scanner.side_effect = [SimpleNamespace(out=batch, execute=lambda: True)
+                                           for batch in ([second] if legacy else [first, second])]
+
+                    def run(account, success):
+                        connection.return_value = settings, BoundAccount(account, account)
+                        post.return_value = dict(success=success, status='synced' if success else 'cloud_sync_failed',
+                                                 receipt=dict(account_id=account), message='test')
+                        self.assertEqual(sync.StarInventorySync().run(SimpleNamespace(), argv), success)
+                        return post.call_args.args[0]['scan_id']
+
+                    first_id = SCAN if legacy else run('A', False)
+                    second_id = run('B', legacy)
+                    self.assertNotEqual(first_id, second_id)
+                    self.assertCountEqual(
+                        [json.loads(path.read_text(encoding='utf-8'))['directory'] for path in root.glob('pending-*.json')],
+                        [first.name] if legacy else [first.name, second.name])
+                    self.assertEqual(run('A', True), first_id)
+                    if not legacy:
+                        self.assertEqual(run('B', True), second_id)
+                    self.assertEqual(scanner.call_count, 1 if legacy else 2)
+                    self.assertEqual(list(root.glob('pending-*.json')), [])
 
     def test_all_instances_counts_and_no_diagnostics(self):
         payload = sync.compact_inventory(local_inventory(), SCAN)
@@ -262,8 +386,10 @@ class ExperienceRequestTests(unittest.TestCase):
       raise RuntimeError('backpack identity or selected section changed')
      return image
 
+    uploaded_details = []
     def open_request(request, *, timeout):
      payload = json.loads(request.data)
+     uploaded_details.append(json.loads((a.out/'experience-results.json').read_text(encoding='utf-8')))
      return BytesIO(json.dumps(dict(data=dict(
          status='synced', scan_id=payload['scan_id'], account_id='test', generation=1,
      ))).encode('utf-8'))
@@ -298,7 +424,13 @@ class ExperienceRequestTests(unittest.TestCase):
     self.assertEqual(payload, json.loads((a.out/'inventory-sync.json').read_text(encoding='utf-8')))
     inventory = json.loads((a.out/'inventory.json').read_text(encoding='utf-8'))
     self.assertTrue(inventory['complete'])
-    details = json.loads((a.out/'experience-results.json').read_text(encoding='utf-8'))
+    self.assertEqual(len(uploaded_details), 1)
+    details, = uploaded_details
+    details_path = a.out/'experience-results.json'
+    if warning is None:
+     self.assertFalse(details_path.exists(), 'verified complete sync prunes temporary diagnostic details')
+    else:
+     self.assertEqual(json.loads(details_path.read_text(encoding='utf-8')), details)
     for record in (inventory['experience'], details):
      self.assertEqual({k: record[k+'Count'] for k in expected}, expected)
      self.assertEqual(record['complete'], warning is None)
@@ -348,6 +480,7 @@ class ReceiptSafetyTests(unittest.TestCase):
             batch = root / 'saved'
             batch.mkdir()
             (batch/'inventory.json').write_text(json.dumps(local_inventory()), encoding='utf-8')
+            sync.write(batch / 'sync-binding.json', dict(account_id='test', base_url=settings.base_url))
             (root/'latest.json').write_text(json.dumps({'directory': 'saved',
                 'outcome': 'cloud_sync_pending'}), encoding='utf-8')
             opener.return_value.open.side_effect = rejection

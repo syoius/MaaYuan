@@ -165,7 +165,8 @@ class OperatorGrowthExchangeTests(unittest.TestCase):
             ("gold-test", {"layout": "awakened", "stars": 5, "awakened": True}, ("ready", 31)),
             ("gold-test", {"layout": "pending_awaken", "stars": 5, "awakened": False}, ("ready", 30)),
             ("blue-testsp", {"layout": "sp", "stars": 4, "awakened": False}, ("ready", 4)),
-            ("blue-testsp", {"layout": "awakened", "stars": 5, "awakened": True}, ("ready", 31)),
+            ("blue-testsp", {"layout": "sp", "stars": 5, "awakened": False}, ("ready", 5)),
+            ("blue-testsp", {"layout": "awakened", "stars": 5, "awakened": True}, ("review", None)),
         )
         with mock.patch.object(exchange, "_operator_catalog_by_id", return_value=catalog):
             for operator_id, huaji, expected in cases:
@@ -247,7 +248,8 @@ class OperatorGrowthExchangeTests(unittest.TestCase):
         entry = build_v3_document([record], "x")["records"][0]["entries"][0]
         self.assertEqual(entry["star_level"], 4)
 
-    def test_four_star_oddity_uses_350_limit_and_stable_keys(self):
+    @mock.patch("custom.action.operator_growth_exchange._operator_rarity", return_value=4)
+    def test_four_star_oddity_uses_350_limit_and_stable_keys(self, rarity):
         record = self.sample_record(
             huaji={
                 "layout": "regular",
@@ -275,6 +277,8 @@ class OperatorGrowthExchangeTests(unittest.TestCase):
         record["oddities"]["field_1"]["current"] = 351
         entry = build_v3_document([record], "x")["records"][0]["entries"][0]
         self.assertEqual(entry["section_status"]["oddities"], "review")
+        self.assertEqual(entry["diagnostics"]["oddity_warnings"], ["attack=351 exceeds 4-star limit 350"])
+        rarity.assert_called_with(record["operator_id"])
 
     def test_inactive_discs_are_not_exported_and_equipment_is_absent(self):
         record = self.sample_record()
@@ -669,9 +673,14 @@ class OperatorGrowthExchangeTests(unittest.TestCase):
         for label, description, discs, expected in cases:
             with self.subTest(case=label):
                 operator = {"id": "test", "discs": discs}
-                with mock.patch.object(collector.logger, "warning") as warning:
+                with mock.patch.object(collector.logger, "bind") as bind:
                     self.assertEqual(reader._lookup_disc(operator, description), expected)
-                    self.assertEqual(warning.call_count, 1 if label.startswith("ambiguous_") else 0)
+                    if label.startswith("ambiguous_"):
+                        bind.assert_called_once_with(console=False)
+                        bind.return_value.warning.assert_called_once()
+                        self.assertIn("命盘描述匹配不唯一", bind.return_value.warning.call_args.args[0])
+                    else:
+                        bind.return_value.warning.assert_not_called()
                 with mock.patch.object(exchange, "_operator_catalog_by_id", return_value={"test": operator}):
                     self.assertEqual(exchange._canonical_disc_description("test", description), expected)
 

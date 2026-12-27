@@ -374,7 +374,7 @@ def _apply_snapshot_list(
     count_skipped_ids = count_skipped_ids or set()
     uncertain_ids = (((uncertain_ids or set()) | count_skipped_ids | conflicts) & target_ids) - recognized.keys()
     unconfirmed_ids = uncertain_ids - count_skipped_ids
-    if unconfirmed_ids:
+    if unconfirmed_ids and snapshot_list.name != "tab3-2":
         logger.warning(
             "【广陵库房】以下物品暂时无法确认，已保留原库存："
             + '、'.join(str(index_entries[(snapshot_list.entity_type, entity_id)].get(
@@ -394,6 +394,38 @@ def _apply_snapshot_list(
     return completed, ignored, len(recognized)
 
 
+def _heart_issue(entry, reason, code="count_unresolved"):
+    return dict(page=entry["_source_page"], row=entry["_source_page_row"] + 1,
+                column=entry["column"] + 1, name=entry.get("_detail_operator_name") or entry.get("operator_name"),
+                code=code, reason=reason)
+
+
+def _heart_summary(confirmed, clicks, issues):
+    message = f"【广陵库房】心纸已确认 {confirmed} 种，点击详情 {clicks} 次"
+    if issues:
+        lines = []
+        for key in sorted(issues):
+            item = issues[key]
+            name = f"（可能是{item['name']}）" if item["name"] else ""
+            lines.append(f"第{item['page']}页第{item['row']}行第{item['column']}列{name}，{item['reason']}")
+        logger.warning(message + "。以下格子未确认，保留原库存：" + "；".join(lines))
+    else:
+        logger.info(message)
+
+
+def _possible_heart(entry: dict, params: dict) -> bool:
+    if params.get("snapshot_list") != "tab3-2" or entry.get("entity_type") or entry.get("_other_tab"):
+        return False
+    floor = float(params.get("heart_detail_threshold", .70))
+    low = float(params.get("match_low_threshold", .80))
+    if not 0 < floor <= low <= 1:
+        raise ValueError("heart_detail_threshold 必须为正且不能超过 match_low_threshold")
+    score = float(entry.get("match_score", 0))
+    return bool(entry.get("best_agent_id")) and (
+        score >= low or (score >= floor and (entry.get("match_margin") or 0) >= float(params.get("match_min_margin", .08)))
+    )
+
+
 def _uncertain_snapshot_ids(
     rejected: dict, index: AgentIndex, params: dict
 ) -> set[str]:
@@ -406,7 +438,7 @@ def _uncertain_snapshot_ids(
     if direct_id:
         return {str(direct_id)}
     floor = float(params.get("match_low_threshold", params.get("match_threshold", 0.9)))
-    if float(rejected.get("match_score", 0)) < floor:
+    if float(rejected.get("match_score", 0)) < floor and not _possible_heart(rejected, params):
         return set()
     candidate_ids = {
         rejected.get("best_agent_id"),
@@ -612,6 +644,9 @@ def scan_page(
         effective_params,
         context,
         layout_cells=cells,
+        review_dispatch=not params.get("snapshot_list") and is_dispatch_reward(
+            str(params.get("record_type", "reward_delta")).strip(), params.get("acquisition_channel"),
+        ),
     )
     row_count = max(cell.row for cell in cells) + 1
     row_features: list[dict[int, np.ndarray]] = [dict() for _ in range(row_count)]
@@ -653,6 +688,12 @@ def scan_page(
                     and matched.match_score - original_score >= .08):
                 entity_id = matched.operator_id if matched.entity_type == "agent" else matched.agent_id
                 row_entities[cell.row][cell.column] = f"{matched.entity_type}:{entity_id}"
+                if (cell.row, cell.column) in rejected_by_cell:
+                    rejected_by_cell[cell.row, cell.column]["_other_tab"] = True
+    if params.get("snapshot_list") == "tab3-2":
+        for entry in rejected:
+            if not entry.get("entity_type") and not entry.get("_other_tab"):
+                entry["_uncertain_heart"] = _possible_heart(entry, params)
     column_count = len(column_centers) if column_centers is not None else max(cell.column for cell in cells) + 1
     return PageScan(
         results,
@@ -1204,7 +1245,8 @@ def _bag_requires_detail(candidate: dict) -> bool:
     return ((candidate["entity_type"] == "item"
              and candidate.get("item_id") in BAG_DETAIL_REQUIRED_ITEM_IDS)
             or (candidate["entity_type"] == "agent"
-                and candidate.get("operator_id") in BAG_DETAIL_REQUIRED_OPERATOR_IDS))
+                and (candidate.get("_uncertain_heart", False)
+                     or candidate.get("operator_id") in BAG_DETAIL_REQUIRED_OPERATOR_IDS)))
 
 
 def _resolve_bag_consensus(
@@ -1236,12 +1278,28 @@ def _resolve_bag_consensus(
     ...     detail["_count_force_skip"] = True
     ...     assert _resolve_bag_consensus(frames + [detail], roi, {})[0] is None
     """
+    heart = params.get("snapshot_list") == "tab3-2"
     identity = max(observations, key=lambda entry: (entry.get("_count_source") == "detail",
                                                    float(entry.get("match_score", 0))))
     entity_type = identity["entity_type"]
     entity_id = _result_stable_id(identity, entity_type)
-    observations = [entry for entry in observations if entry["entity_type"] == entity_type
-                    and _result_stable_id(entry, entity_type) == entity_id]
+    detail_ids = set()
+    if heart:
+        detail_ids.update(entry["_detail_operator_id"] for entry in observations if entry.get("_detail_operator_id"))
+        detail_ids.update(entry["operator_id"] for entry in observations if entry.get("_count_source") == "detail")
+        if len(detail_ids) > 1 or (not detail_ids and (
+            any(entry.get("_uncertain_heart") or entry.get("_name_unread") for entry in observations)
+            or len({entry.get("operator_id") for entry in observations}) > 1
+        )):
+            return None, dict(entity_type=entity_type, entity_id=entity_id, chosen=None,
+                              reasons=["icon_unresolved"], readings=[])
+        if detail_ids:
+            entity_id = next(iter(detail_ids))
+            observations = [entry for entry in observations
+                            if entry.get("_detail_operator_id", entry.get("operator_id")) == entity_id]
+    else:
+        observations = [entry for entry in observations if entry["entity_type"] == entity_type
+                        and _result_stable_id(entry, entity_type) == entity_id]
     details = [entry for entry in observations if entry.get("_count_source") == "detail"]
     confirmed = [entry for entry in observations if entry.get("count") is not None]
     values = {entry["count"] for entry in confirmed}
@@ -1251,7 +1309,7 @@ def _resolve_bag_consensus(
         # A later confirmed popup repairs a failed localization on an earlier page.
         chosen = dict(valid_details[-1])
     elif not any(entry.get("_count_force_skip") for entry in observations):
-        if not details and not _bag_requires_detail(identity):
+        if not details and not detail_ids and not _bag_requires_detail(identity):
             frames: dict[int, set[int | None]] = {}
             for entry in observations:
                 frames.setdefault(entry["_image_index"], set()).add(entry.get("count"))
@@ -1402,15 +1460,21 @@ def _locate_uncertain_jinsuo(frame, candidate, index, roi, params, reference=Non
 
 
 def _bag_detail_identity(candidate, results, index, state):
-    entries = ([entry for (kind, item_id), entry in _index_entries(index).items()
-                if kind == "item" and item_id in BAG_DETAIL_REQUIRED_ITEM_IDS]
-               if candidate.get("_uncertain_jinsuo") else [candidate])
+    if candidate.get("_uncertain_jinsuo"):
+        entries = [entry for (kind, item_id), entry in _index_entries(index).items()
+                   if kind == "item" and item_id in BAG_DETAIL_REQUIRED_ITEM_IDS]
+    elif candidate["entity_type"] == "agent" and state.get("tab") == "tab3-2":
+        entries = [entry for (kind, operator_id), entry in _index_entries(index).items()
+                   if kind == "agent" and operator_id not in SP_OPERATOR_IDS]
+    else:
+        entries = [candidate]
+    titles = {_bag_name_key(str(getattr(result, "text", ""))) for result in results
+              if .6 <= float(getattr(result, "score", 0)) <= 1}
     matched = {}
     for entry in entries:
         names = _bag_detail_names(entry, state)
-        for result in results:
-            title = _bag_name_key(str(getattr(result, "text", "")))
-            if float(getattr(result, "score", 0)) >= 0.6 and any(
+        for title in titles:
+            if any(
                 title == alias or (entry["entity_type"] == "agent" and title.endswith("·" + alias))
                 for alias in names
             ):
@@ -1496,6 +1560,17 @@ def _read_bag_detail(
                 center = _locate_uncertain_jinsuo(before, candidate, index, roi, params, reference, current)
             except BagLayoutError:
                 center = None
+        elif candidate.get("_uncertain_heart"):
+            # 没有可靠身份时，只允许打开原位置且外观一致的格子。
+            cells, _ = detect_auto_layout(before, index, roi, (None, None), params)
+            old = reference.row_features[candidate["_source_page_row"]][candidate["column"]]
+            x, y = candidate["item_center"]
+            for cell in cells:
+                if (abs(cell.center[0] - x) < candidate["cell_box"][2] / 2
+                        and abs(cell.center[1] - y) < candidate["cell_box"][3] / 2
+                        and float(old @ _circle_feature(before, cell)) >= .88):
+                    center = cell.center
+                    break
         elif candidate.get("_uncertain_jinsuo"):
             center = _locate_uncertain_jinsuo(before, candidate, index, roi, params)
         else:
@@ -1513,7 +1588,7 @@ def _read_bag_detail(
                                            count_box=list(roi), _image_index=image_index)]
         logger.bind(console=False).warning(f"详情定位失败 id={candidate.get('item_id')} old_center={candidate['item_center']} image_index={image_index}")
         candidate["_count_force_skip"] = True
-        return None, "最新截图未定位到同一物品，未点击，保留原数量"
+        return None, "重新截图后没找到同一格"
     name = candidate.get("item_name") or candidate.get("operator_name") or candidate.get("item_id")
     logger.bind(console=False).info(
         f"【广陵库房】{name} 点开详情核对（{state['detail_attempts']}/60），"
@@ -1524,13 +1599,14 @@ def _read_bag_detail(
     x, y = (int(round(value)) for value in center)
     if _should_stop(context):
         raise RuntimeError("背包扫描已停止，已保留原数量")
+    state["detail_clicks"] += 1
     action = context.run_action("背包数量-打开详情", box=(x, y, 1, 1))
     popup, present = _wait_bag_popup(context, True)
     if not present:
         return None, "详情弹窗未出现" if action and action.success else "详情点击未成功"
 
     resolved = None
-    reason = "详情未读到合法的拥有数量"
+    reason = "没读清详情里的拥有数量"
     try:
         node = context.get_node_data("背包数量-详情数量")
         count_box = _parse_rect(node["recognition"]["param"]["roi"], "详情数量ROI")
@@ -1544,8 +1620,12 @@ def _read_bag_detail(
         identity_candidate = dict(candidate, _uncertain_jinsuo=True) if is_jinsuo else candidate
         identity = _bag_detail_identity(identity_candidate, _ocr_results(name_detail), index, state)
         if identity is None:
-            reason = "详情名称与格子身份不一致或未识别"
-        else:
+            candidate["_name_unread"] = True
+            reason = "没能从详情认出唯一的名字"
+        elif candidate["entity_type"] == "agent":
+            candidate["_detail_operator_id"] = identity["operator_id"]
+            candidate["_detail_operator_name"] = identity["operator_name"]
+        if identity is not None or candidate.get("operator_id") in BAG_DETAIL_REQUIRED_OPERATOR_IDS:
             detail = context.run_recognition("背包数量-详情数量", popup)
             counts = []
             for result in _ocr_results(detail):
@@ -1557,11 +1637,19 @@ def _read_bag_detail(
             if counts and len({count for count, _ in counts}) == 1:
                 count, score = max(counts, key=lambda value: value[1])
                 popup_reading.update(count=count, raw=str(count), score=score)
+                if identity is None:
+                    candidate["_unattributed_count"] = count
+                    return None, reason
                 resolved = dict(candidate)
                 if is_jinsuo:
                     resolved["_detail_identity_changed"] = identity["item_id"] != candidate["item_id"]
                     resolved.update(entity_type="item", item_id=identity["item_id"], item_name=identity["item_name"])
                     resolved.pop("_uncertain_jinsuo", None)
+                elif candidate["entity_type"] == "agent":
+                    resolved.update(identity)
+                    resolved.update(item_id=identity["operator_id"], agent_id=identity["operator_id"],
+                                    item_name=identity["operator_name"])
+                    resolved.pop("_uncertain_heart", None)
                 resolved.pop("_count_force_skip", None)
                 resolved.pop("_count_failure", None)
                 resolved.update(count=count, count_score=score, count_raw=str(count), _count_source="detail")
@@ -1590,21 +1678,35 @@ def _fallback_bag_counts(
 ) -> None:
     pending = []
     retries = state["heart_detail_retries"]
-    for key, candidate in sorted(candidates, key=lambda entry: entry[0]):
+    heart = state["tab"] == "tab3-2"
+    if heart and not state["probe_remaining"]:
+        for key, candidate in candidates:
+            if (_bag_requires_detail(candidate) or _resolve_bag_consensus(observations[key], roi, params)[0]
+                    or any(entry.get("_count_source") == "detail" for entry in observations[key])):
+                continue
+            candidate["_needs_count_vote"] = True
+            pending.append((key, candidate))
+        _reread_bag_counts(context, pending, observations, index, roi, params, diagnostics, state)
+        pending = []
+
+    for key, candidate in sorted(candidates, key=lambda entry: (not _bag_requires_detail(entry[1]),
+                                                               bool(entry[1].get("_uncertain_heart")), entry[0])):
         values = {entry["count"] for entry in observations[key] if entry.get("count") is not None}
         probe = state["probe_remaining"] > 0
         requires_detail = _bag_requires_detail(candidate)
         kind = candidate["entity_type"]
-        heart_id = candidate.get("operator_id") if state["tab"] == "tab3-2" and kind == "agent" else None
-        retry = heart_id in retries
+        heart_id = candidate.get("operator_id") if heart and kind == "agent" else None
+        if heart and not probe:
+            chosen, _ = _resolve_bag_consensus(observations[key], roi, params)
+            if chosen and (not requires_detail or chosen.get("_count_source") == "detail"):
+                if chosen.get("_count_source") != "detail" or candidate.get("count") in (None, chosen["count"]):
+                    continue
+        retry = heart and key in retries
         if retry:
-            failed_at = retries[heart_id]
-            if failed_at is None or failed_at[0] != key or failed_at[1] >= candidate["_source_page"]:
+            failed_at = retries[key]
+            if failed_at is None or failed_at >= candidate["_source_page"]:
                 continue
-            # A freshly aligned sighting can already have resolved ordinary count votes.
-            if _resolve_bag_consensus(observations[key], roi, params)[0] is not None:
-                continue
-        elif (candidate.get("count") is not None and len(values) <= 1
+        elif (not heart and candidate.get("count") is not None and len(values) <= 1
               and not probe and not requires_detail):
             continue
         name = candidate.get("item_name") or candidate.get("operator_name") or candidate.get("item_id")
@@ -1615,14 +1717,18 @@ def _fallback_bag_counts(
                 and (candidate.get("count") is None or candidate["count"] in detail_counts)):
             logger.bind(console=False).info(f"【广陵库房】{name} 复用本次扫描同一格已核对的详情数量={next(iter(detail_counts))}")
             continue
-        if state["detail_attempts"] >= 60:
+        reserved = state["reserved_details"]
+        if requires_detail and not candidate.get("_uncertain_jinsuo"):
+            reserved.discard(_result_stable_id(candidate, kind))
+        limit = 60 if candidate.get("_uncertain_jinsuo") else 60 - len(reserved)
+        if state["detail_attempts"] >= limit:
             candidate["_count_force_skip"] = True
-            candidate["_count_failure"] = "已达到60次详情兜底上限"
-            logger.bind(console=False).warning(f"【广陵库房】{name} 已达到60次详情兜底上限，本次跳过，已保留原数量")
+            candidate["_count_failure"] = "详情次数已用完" if limit == 60 else "剩余详情次数需留给必查物品"
+            logger.bind(console=False).warning(f"【广陵库房】{name} {candidate['_count_failure']}，保留原数量")
             continue
         state["detail_attempts"] += 1
         if retry:
-            retries[heart_id] = None
+            retries[key] = None
             logger.bind(console=False).info(
                 f"【广陵库房】{name} 翻页后再次核对详情 page={candidate['_source_page']}"
             )
@@ -1631,9 +1737,24 @@ def _fallback_bag_counts(
         vote_count = candidate.get("count")
         candidate["_needs_count_vote"] = True
         resolved, reason = _read_bag_detail(context, candidate, index, roi, params, diagnostics, state)
+        if heart_id in BAG_DETAIL_REQUIRED_OPERATOR_IDS or candidate.get("_detail_operator_id") in BAG_DETAIL_REQUIRED_OPERATOR_IDS:
+            detail_id = candidate.get("_detail_operator_id")
+            detail_count = resolved["count"] if resolved else candidate.get("_unattributed_count")
+            check = dict(page=candidate["_source_page"], row=candidate["_source_page_row"] + 1,
+                         column=candidate["column"] + 1, list_id=heart_id, list_name=name, list_count=vote_count,
+                         detail_id=detail_id, detail_name=candidate.get("_detail_operator_name"), detail_count=detail_count,
+                         same_name=heart_id == detail_id if heart_id and detail_id else None,
+                         same_count=vote_count == detail_count if vote_count is not None and detail_count is not None else None)
+            state["heart_checks"].append(check)
+            candidate["_heart_check"] = check
+            logger.bind(console=False).info(f"【广陵库房】心纸列表与详情核对 {check}")
         if resolved is not None:
+            if heart and heart_id and heart_id != resolved["operator_id"]:
+                candidate["_list_operator_id"] = heart_id
             candidate.update(resolved)
+            reserved.discard(_result_stable_id(candidate, kind))
             candidate.pop("_uncertain_jinsuo", None)
+            candidate.pop("_uncertain_heart", None)
             candidate.pop("_count_force_skip", None)
             candidate.pop("_count_failure", None)
             name = candidate.get("item_name") or candidate.get("operator_name") or name
@@ -1644,23 +1765,30 @@ def _fallback_bag_counts(
             candidate["_count_failure"] = reason
             if retry:
                 candidate["_count_force_skip"] = True
-            elif heart_id is not None:
-                retries[heart_id] = (key, candidate["_source_page"])
+            elif heart:
+                retries[key] = candidate["_source_page"]
             if candidate.get("_count_force_skip"):
                 logger.bind(console=False).warning(f"【广陵库房】{name} {reason}，本次跳过，已保留原数量")
                 continue
-            if requires_detail:
+            if requires_detail or heart:
                 logger.bind(console=False).warning(f"【广陵库房】{name} {reason}，身份和数量必须经详情确认，不采用列表投票")
                 continue
             logger.bind(console=False).info(f"【广陵库房】{name} {reason}，退回原地补帧投票")
             pending.append((key, candidate))
+    if pending:
+        _reread_bag_counts(context, pending, observations, index, roi, params, diagnostics, state)
+
+
+def _reread_bag_counts(context, pending, observations, index, roi, params, diagnostics, state):
     for _ in range(2):
         if not pending:
             break
         time.sleep(0.2)
         frame = _capture_bag_frame(context)
         state["extra_frames"] += 1
-        if _clip_rect(roi, frame) != roi or _bag_popup_present(context, frame):
+        if state["tab"] == "tab3-2":
+            _check_bag_view(context, frame, roi, state["tab"])
+        elif _clip_rect(roi, frame) != roi or _bag_popup_present(context, frame):
             raise RuntimeError("背包补帧页面状态异常，已保留原数量")
         image_index = _record_bag_image(frame, roi, diagnostics, state)
         remaining = []
@@ -1906,6 +2034,7 @@ class PagedItemRecognition(CustomAction):
                     logger.bind(console=False).warning(f"背包心纸目录刷新失败，使用现有名单：{exc}")
             snapshot_list = _parse_snapshot_list(params.get("snapshot_list"))
             if snapshot_list is not None:
+                params["snapshot_list"] = snapshot_list.name
                 if (
                     entity_type_filter is not None
                     and entity_type_filter != snapshot_list.entity_type
@@ -2059,6 +2188,8 @@ class PagedItemRecognition(CustomAction):
             collected: dict[tuple[int, int], dict] = {}
             count_observations: dict[tuple[int, int], list[dict]] = {}
             uncertain_cells: dict[tuple[int, int], set[str]] = {}
+            heart_issues = {}
+            heart_names = dict(zip(index.agent_ids, index.operator_names)) if bag_tab == "tab3-2" else {}
             reached_bottom = False
             reached_target_boundary = False
             seen_snapshot_target = False
@@ -2071,10 +2202,12 @@ class PagedItemRecognition(CustomAction):
             detail_probe = params.get("bag_detail_probe", 0)
             if type(detail_probe) is not int or not 0 <= detail_probe <= 60:
                 raise ValueError("bag_detail_probe 必须是 0～60 的整数")
-            bag_state = {"image_index": 0, "detail_attempts": 0, "detail_successes": 0,
+            bag_state = {"image_index": 0, "detail_attempts": 0, "detail_successes": 0, "detail_clicks": 0,
                          "extra_frames": 0, "probe_remaining": detail_probe, "debug_dir": page_debug_dir,
                          "tab": bag_tab, "column_centers": column_centers, "other_index": other_index,
-                         "heart_detail_retries": {}}
+                         "heart_detail_retries": {}, "heart_checks": [],
+                         "reserved_details": set(BAG_DETAIL_REQUIRED_OPERATOR_IDS if bag_tab == "tab3-2"
+                                                 else BAG_DETAIL_REQUIRED_ITEM_IDS if bag_tab == "tab3-1" else ())}
             bag_checkpoints: dict[int, PageScan] = {}
             bag_resume_attempted = False
             visual_recovery = bag_tab == "tab1"
@@ -2280,8 +2413,21 @@ class PagedItemRecognition(CustomAction):
                     bag_state["page_reference"] = page
                     for rejected in page.rejected:
                         candidate = dict(rejected)
-                        if (rejected.get("reason") != "count-not-recognized"
-                                or rejected.get("entity_type") != entity_type_filter):
+                        page_row = int(rejected["row"])
+                        key = (row_ids[page_row], int(rejected["column"]))
+                        candidate.update(count=None, row=key[0], _source_page=page_number + 1,
+                                         _source_page_row=page_row, _image_index=page_image_index)
+                        if rejected.get("_uncertain_heart"):
+                            name = str(heart_names.get(rejected["best_agent_id"], ""))
+                            candidate.update(entity_type="agent", operator_name=name,
+                                             item_name=f"疑似心纸（可能是{name}）" if name else "疑似心纸",
+                                             item_center=page.centers[page_row, key[1]])
+                        elif bag_tab == "tab3-2" and rejected.get("reason") == "count-too-close-to-roi-bottom":
+                            if not _bag_requires_detail(candidate):
+                                heart_issues.setdefault(key, _heart_issue(candidate, "数量被画面底边挡住了"))
+                                continue
+                        elif (rejected.get("reason") != "count-not-recognized"
+                              or rejected.get("entity_type") != entity_type_filter):
                             possible = _uncertain_snapshot_ids(rejected, index, params) & BAG_DETAIL_REQUIRED_ITEM_IDS
                             if entity_type_filter != "item" or not possible:
                                 continue
@@ -2290,10 +2436,6 @@ class PagedItemRecognition(CustomAction):
                                              item_name="疑似金锁", item_center=(x + width / 2, y + height / 2),
                                              _uncertain_jinsuo=True)
                             uncertain_cells.setdefault((row_ids[int(rejected["row"])], int(rejected["column"])), set()).update(BAG_DETAIL_REQUIRED_ITEM_IDS)
-                        page_row = int(rejected["row"])
-                        key = (row_ids[page_row], int(rejected["column"]))
-                        candidate.update(count=None, row=key[0], _source_page=page_number + 1,
-                                         _source_page_row=page_row, _image_index=page_image_index)
                         count_observations.setdefault(key, []).append(candidate)
                         page_count_candidates.append((key, candidate))
                     _fallback_bag_counts(
@@ -2302,11 +2444,17 @@ class PagedItemRecognition(CustomAction):
                     )
                     if bag_diagnostics is not None or page_debug_dir is not None:
                         try:
-                            page_resolved = {
-                                (candidate["_source_page_row"], candidate["column"]):
-                                    _resolve_bag_count(count_observations[key], roi, params)[0]
-                                for key, candidate in page_count_candidates
-                            }
+                            page_resolved = {}
+                            entries = {(e["row"], e["column"]): e for e in page.results + page.rejected}
+                            for key, candidate in page_count_candidates:
+                                position = candidate["_source_page_row"], candidate["column"]
+                                chosen, suspect = _resolve_bag_count(count_observations[key], roi, params)
+                                page_resolved[position] = chosen
+                                if bag_tab == "tab3-2":
+                                    if candidate.get("_heart_check"):
+                                        entries[position]["_heart_check"] = candidate["_heart_check"]
+                                    if chosen is None and suspect:
+                                        entries[position]["_failure_reason"] = suspect["reasons"][0]
                             diagnostic_call(bag_diagnostics, "annotate_bag_page", page_image_index, image, roi,
                                             page, index, other_index, entity_type_filter, page_resolved)
                             if page_debug_dir is not None:
@@ -2420,18 +2568,38 @@ class PagedItemRecognition(CustomAction):
                 if len(lock_ids) > 1 or any(entry.get("_detail_identity_changed") for entry in observations):
                     # A corrected element identity is not evidence that the other locks are absent.
                     identity_uncertainty.update(BAG_DETAIL_REQUIRED_ITEM_IDS)
+                if bag_tab == "tab3-2":
+                    identity_uncertainty.update(entry[field] for entry in observations
+                                                for field in ("operator_id", "_list_operator_id", "_detail_operator_id")
+                                                if entry.get(field))
+                    if chosen is not None:
+                        heart_issues.pop(key, None)
+                    else:
+                        latest = next((entry for entry in reversed(observations) if entry.get("_count_failure")),
+                                      observations[-1])
+                        reason = latest.get("_count_failure", "同一格前后读到的数量不一致")
+                        if suspect and "icon_unresolved" in suspect["reasons"]:
+                            reason = latest.get("_count_failure", "前后认出的密探不同")
+                            identified_cells.discard(key)
+                        if reason.startswith("详情识别失败"):
+                            reason = "没能读清详情"
+                        if reason.startswith("补帧格子"):
+                            reason = "重新截图后没认出同一位密探"
+                        code = suspect["reasons"][0] if suspect else "count_unresolved"
+                        heart_issues[key] = _heart_issue(latest, reason, code)
                 if chosen is None:
                     current = collected.pop(key, observations[0])
                     entity_id = _result_stable_id(current, current["entity_type"])
                     name = current.get("item_name") or current.get("operator_name") or entity_id
-                    skipped_names.append(name)
+                    if bag_tab != "tab3-2":
+                        skipped_names.append(name)
                     uncertain_cells.setdefault(key, set()).add(entity_id)
                     reason = current.get("_count_failure", "数量读数冲突或未确认")
                     logger.bind(console=False).warning(f"【广陵库房】{name} {reason}，补充证据仍不足，本次跳过，已保留原数量")
                 else:
                     collected[key] = chosen
                     identified_cells.add(key)
-                if suspect is not None:
+                if suspect is not None and "icon_unresolved" not in suspect["reasons"]:
                     bag_cells.append(suspect)
                     logger.bind(console=False).info(
                         f"【广陵库房】数量可疑 id={suspect['entity_id']} "
@@ -2450,11 +2618,8 @@ class PagedItemRecognition(CustomAction):
                 output["slot"] = row * max_columns + column
                 output["acquisition_channel"] = acquisition_channel
                 results.append(output)
-            if page_debug_dir is not None:
-                _write_debug_json(
-                    page_debug_dir / "collected.json",
-                    {"results": results, "bag_cells": bag_cells},
-                )
+            if page_debug_dir is not None and snapshot_list is None:
+                _write_debug_json(page_debug_dir / "collected.json", {"results": results, "bag_cells": bag_cells})
             recognized_count = len(results)
             if snapshot_list is not None:
                 last_row = next_row_id - 1
@@ -2471,6 +2636,15 @@ class PagedItemRecognition(CustomAction):
                     counts_by_id.setdefault(_result_stable_id(result, snapshot_list.entity_type), set()).add(result["count"])
                 if any(len(counts) > 1 for counts in counts_by_id.values()):
                     coverage_complete = False
+                    if bag_tab == "tab3-2":
+                        for key, result in collected.items():
+                            if len(counts_by_id[result["operator_id"]]) > 1:
+                                heart_issues[key] = _heart_issue(result, "同一位密探读到了不同数量")
+                if page_debug_dir is not None:
+                    debug = {"results": results, "bag_cells": bag_cells}
+                    if bag_tab == "tab3-2":
+                        debug.update(heart_checks=bag_state["heart_checks"], unresolved=list(heart_issues.values()))
+                    _write_debug_json(page_debug_dir / "collected.json", debug)
                 scan_complete = coverage_complete and not unknown_cells and (reached_bottom or reached_target_boundary)
                 logger.bind(console=False).info(
                     f"【广陵库房】扫描覆盖 tab={bag_tab} end={stop_reason} pages={page_number + 1} "
@@ -2478,6 +2652,8 @@ class PagedItemRecognition(CustomAction):
                 )
                 if not any(_result_stable_id(result, snapshot_list.entity_type) in snapshot_list.ids
                            for result in results) and not scan_complete:
+                    if bag_tab == "tab3-2":
+                        _heart_summary(0, bag_state["detail_clicks"], heart_issues)
                     raise RuntimeError("背包未确认任何目标格子，拒绝将整份库存补零，已保留原数量")
                 results, ignored_ids, recognized_count = _apply_snapshot_list(
                     results,
@@ -2495,6 +2671,8 @@ class PagedItemRecognition(CustomAction):
                     },
                     scan_complete=scan_complete,
                 )
+                if bag_tab == "tab3-2":
+                    _heart_summary(recognized_count, bag_state["detail_clicks"], heart_issues)
                 # if ignored_ids:
                 #     logger.warning(
                 #         f"【火眼金睛麻圆酱】snapshot_list={snapshot_list.name} "
@@ -2526,7 +2704,7 @@ class PagedItemRecognition(CustomAction):
                                     scan_complete=scan_complete)
                 return CustomAction.RunResult(success=True)
 
-            if bag_tab:
+            if bag_tab and bag_tab != "tab3-2":
                 status = "识别完成" if scan_complete else "部分识别完成，未确认项保留原库存"
                 logger.info(f"【广陵库房】{bag_label}{status}，本次识别到 {recognized_count} 种，正在保存结果……")
             exported_at = datetime.now().astimezone().isoformat(timespec="milliseconds")

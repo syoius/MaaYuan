@@ -38,7 +38,10 @@ class ScanReliabilityTests(unittest.TestCase):
         reader._page_image = None
         reader.transition_timeout_ms = 1000
         reader.poll_interval_ms = 100
-        reader.context = SimpleNamespace(tasker=SimpleNamespace(controller=Mock()), run_task=Mock())
+        reader.context = SimpleNamespace(
+            tasker=SimpleNamespace(controller=Mock()), run_task=Mock(),
+            run_recognition=Mock(return_value=None),
+        )
         reader.operators = {}
         reader._horizontal_name_readings = Mock(return_value=[])
         reader.screenshot = Mock(return_value=np.zeros((1280, 720, 3), dtype=np.uint8))
@@ -76,7 +79,8 @@ class ScanReliabilityTests(unittest.TestCase):
         now = [0.0]
         reader._sleep_checked.side_effect = lambda ms: now.__setitem__(0, now[0] + ms / 1000)
         def recognize(node, frame):
-            return SimpleNamespace(hit=node == PAGE_NODES["detail"] or reader.click.call_count == 2)
+            return SimpleNamespace(hit=node == PAGE_NODES["detail"]
+                                   or (node == PAGE_NODES["main"] and reader.click.call_count == 2))
         reader.context.run_recognition = Mock(side_effect=recognize)
         frame = reader.screenshot.return_value
         reader._page_image = frame
@@ -92,7 +96,10 @@ class ScanReliabilityTests(unittest.TestCase):
         reader._page_image = object()
         transition_detail, settled_detail, transition_main, settled_main = (object() for _ in range(4))
         reader.screenshot.side_effect = [transition_detail, settled_detail, transition_main, settled_main]
-        reader.context.run_recognition = Mock(return_value=SimpleNamespace(hit=True))
+        reader.context.run_recognition = Mock(side_effect=lambda node, frame: SimpleNamespace(
+            hit=(node == PAGE_NODES["detail"] and frame is transition_detail)
+                or (node == PAGE_NODES["main"] and frame is transition_main)
+        ))
         reader._run_task = Mock(return_value=True)
         reader._require_page = Mock(wraps=reader._require_page)
         reader._read_oddities = Mock(return_value={"攻击力": {"current": 1, "max": 2}})
@@ -878,7 +885,7 @@ class ScanRetryTests(unittest.TestCase):
             hit=node == PAGE_NODES["disc" if image is old_frame else "main"]))
         reader._click_until_page = Mock(side_effect=CollectorError("timeout", "page_timeout"))
         self.assertTrue(_AgentInfoReader._recover_to_main(reader))
-        reader._click_until_page.assert_called_once_with("disc_back", old_frame, "main", "disc")
+        reader._click_until_page.assert_called_once_with("disc_back", old_frame, "main", "disc", network_attempts=0)
         self.assertIs(reader._page_image, main_frame)
 
     def test_recovery_accepts_confirmed_main_on_fourth_round(self):

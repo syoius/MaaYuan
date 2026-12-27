@@ -18,7 +18,7 @@ import unicodedata
 from uuid import UUID, uuid4
 
 from utils import logger
-from custom.action.inventory_reporting import AUTO_UPLOAD_MODE, resolve_token
+from custom.action.inventory_reporting import AUTH_NODE_NAME, AUTO_UPLOAD_MODE, configured_upload_token, resolve_token
 from custom.action.toolbox_diagnostics_log import collect_log, valid_log
 from custom.action.toolbox_diagnostics_transport import MAX_IMAGE, MAX_MANIFEST, deliver, trusted_base
 
@@ -978,13 +978,13 @@ def start_diagnostics(context, params):
     if getattr(context, "stop", False) is True:
         return None
     try:
-        node = context.get_node_data("在线上传认证")
+        node = context.get_node_data(AUTH_NODE_NAME)
     except Exception:
         return None
     attach = node.get("attach", {}) if isinstance(node, dict) else {}
     if not isinstance(attach, dict):
         return None
-    token = attach.get("token")
+    token = configured_upload_token(attach)
     if token is None or (isinstance(token, str) and not token.strip()):
         token = resolve_token("")
     base_url = attach.get("base_url")

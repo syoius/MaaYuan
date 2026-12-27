@@ -94,7 +94,7 @@ class DiagnosticTests(unittest.TestCase):
                                tasker=SimpleNamespace(stopping=False, running=True))
 
     def action(self, run=None, constructor=None, **params):
-        reader = Mock(_failure_diagnostics=None, _console_progress={})
+        reader = Mock(_failure_diagnostics=None, _console_progress={}, _rarity_skipped=set())
         reader._should_stop.return_value = False
         reader.run.side_effect = run if isinstance(run, BaseException) or callable(run) else None
         reader.run.return_value = True if run is None else run
@@ -520,7 +520,8 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn("同步至YuanHub", collection["option"])
         sync = {case["name"]: case for case in interface["option"]["同步至YuanHub"]["cases"]}
         self.assertEqual(sync["No"]["option"], ["密探采集本地文件名"])
-        self.assertEqual(sync["Yes"]["option"], ["连接码", "仅更新养成中的密探", "帮助改进百宝箱"])
+        self.assertEqual(sync["Yes"]["option"], ["仅更新养成中的密探", "帮助改进百宝箱"])
+        self.assertTrue(all("连接码" in resource["option"] for resource in interface["resource"]))
         for resource in ("base", "zh_tw"):
             pipeline = json.loads((root / f"assets/resource/{resource}/pipeline/agent_info_collector.json").read_text())
             self.assertEqual(pipeline["密探采集诊断配置"]["attach"]["toolbox_diagnostics"], "summary")

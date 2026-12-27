@@ -172,10 +172,14 @@ class OperatorScanUploadTests(unittest.TestCase):
     def test_http_failure_does_not_block_later_documents_and_redacts_secret(self):
         for failed_stage in ("preview", "commit"):
             with self.subTest(stage=failed_stage), local_api(fail=failed_stage) as api:
-                with patch.object(uploads, "logger") as log, upload_queue(api) as queue:
+                with (patch.object(uploads, "logger") as log, upload_queue(api) as queue,
+                      patch.object(queue._cancel, "wait", return_value=False) as wait):
                     queue.enqueue(document("first"))
                     queue.enqueue(document("second"))
                     queue.finish(lambda: False)
+                    self.assertEqual([item.args[0] for item in wait.call_args_list], [0.5, 1.5])
+                    self.assertEqual(sum(stage == failed_stage and record_id == "scan:first"
+                                         for stage, record_id, _ in api.calls), 3)
                     self.assertEqual([(stage, record_id) for stage, record_id, _ in api.calls][-2:],
                                      [("preview", "scan:second"), ("commit", "scan:second")])
                     warning = log.bind.return_value.warning

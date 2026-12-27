@@ -31,6 +31,8 @@ def _font():
 
 
 REASONS = {
+    "icon_unresolved": ("没认清密探", "icon unresolved"),
+    "count_unresolved": ("数量未确认", "count unresolved"),
     "match-score-below-threshold": ("模板分数不足", "low template score"),
     "coarse-score-below-threshold": ("粗匹配分数不足", "low coarse score"),
     "match-margin-below-threshold": ("候选分差不足", "ambiguous candidates"),
@@ -86,13 +88,20 @@ def render_bag_page(crop, roi, page, index, other_index, entity_type, resolved=N
         elif identity and not identity.startswith(entity_type + ":"):
             status = "other"
             lines = [f"R{row + 1}C{column + 1} " + ("非本分区" if chinese else "OTHER"), label(identity.split(":", 1)[1])]
+        elif entry.get("_uncertain_heart") is False:
+            status = "other"
+            lines = [f"R{row + 1}C{column + 1} " + ("疑似非心纸" if chinese else "LIKELY OTHER")]
         else:
             status = "pending"
             lines = [f"R{row + 1}C{column + 1} " + ("待确认" if chinese else "UNRESOLVED")]
         counts[status] += 1
         if status != "other":
             candidates = []
-            if entry.get("refine_candidates"):
+            if check := entry.get("_heart_check"):
+                for prefix, field in (("列表" if chinese else "List", "list"), ("详情" if chinese else "Detail", "detail")):
+                    count = check[field + "_count"]
+                    lines.append(f"{prefix} {label(check[field + '_id'])} x{count if count is not None else '?'}")
+            elif entry.get("refine_candidates"):
                 candidates = [(candidate["item_id"], candidate["score"], "元素" if chinese else "element")
                               for candidate in sorted(entry["refine_candidates"], key=lambda item: item["score"], reverse=True)[:2]]
             else:
@@ -102,7 +111,7 @@ def render_bag_page(crop, roi, page, index, other_index, entity_type, resolved=N
                 if raw_id:
                     lines.append(f"{label(raw_id)} {kind}{score_text(score)}")
             if status == "pending":
-                reason = REASONS.get(entry.get("reason"), ("详情或数量未确认", "detail/count unresolved"))
+                reason = REASONS.get(entry.get("_failure_reason", entry.get("reason")), ("详情或数量未确认", "detail/count unresolved"))
                 lines.append(reason[0 if chinese else 1])
         lines = lines[:4]
         color = palette[status]
