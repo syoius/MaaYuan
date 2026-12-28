@@ -472,8 +472,12 @@ class FullShadowSession:
         try:
             if has_clipped_bottom(page):
                 raise ValueError('bottom row is still clipped and its position is unconfirmed')
+            # In a full support scan the bag total can resolve repeated tail rows after a bottom probe.
+            defer_ambiguous_advance = (inventory.section == 'support'
+                                       and getattr(self, 'scan_scope', 'full') == 'full')
             decision = classify_scan_transition(inventory.last_page, page, previous, after, plan,
-                                                extra_touch=extra_touch)
+                                                extra_touch=extra_touch,
+                                                defer_ambiguous_advance=defer_ambiguous_advance)
         except BoundaryPositionError:
             raise
         except ValueError as exc:
@@ -530,12 +534,16 @@ class FullShadowSession:
         self.save_page(diagnostics,cycle,event)
         return after,page,plan,decision
 
-    def _observe_terminal_probe(self,previous,page,before,after,plan,cycle,event):
+    def _observe_terminal_probe(self, previous, page, before, after, plan, cycle, event, *,
+                                reanchor_on_clipped=False):
         """Observe a pending terminal page without touching the accepted inventory."""
         view = FullShadowSession._stationary_frontier_view(previous, page, before, after) or page
         if has_clipped_bottom(view):
-            raise RuntimeError('bottom confirmation still contains a clipped row; checkpoint preserved')
-        decision=classify_scan_transition(previous,view,before,after,plan)
+            if not reanchor_on_clipped:
+                raise RuntimeError('bottom confirmation still contains a clipped row; checkpoint preserved')
+            decision = {'state': 'RECOVERY_REQUIRED', 'basis': 'clipped_bottom'}
+        else:
+            decision = classify_scan_transition(previous, view, before, after, plan)
         page.update(status='terminal_probe',scan_transition=decision)
         event['scan_state']=decision['state']
         self.save_page(page,cycle,event)
@@ -638,10 +646,11 @@ class FullShadowSession:
         offsets=decision['row_offsets']
         confirmation={'page':terminal_page['sourceImageId'],'row_offsets':offsets,'probes':0,'stationary':False}
         summary['terminal_confirmation']=confirmation
-        periodic=decision.get('stationary_alias',False)
+        ambiguous_advance = decision.get('ambiguous_advance', False)
+        sub_row_probe = ambiguous_advance or decision.get('stationary_alias', False)
         # A sub-row swipe cannot move an entire period between identical
         # views, so verify zero movement independently of the original swipe.
-        probe_plan=plan if not periodic else {
+        probe_plan=plan if not sub_row_probe else {
             'mode':'bridge','target_rows':1,'swipe_begin':[360,1000],
             'swipe_end':[360,920],'touch_length_px':80,
         }
@@ -655,12 +664,15 @@ class FullShadowSession:
             after,event=self.swipe_capture(summary,probe_plan,label)
             observed=self.recognize(after,page['sourceImageId']+'-'+('confirmation' if label=='bottom-confirmation' else label))
             outcome, view = FullShadowSession._observe_terminal_probe(
-                self,page,observed,before,after,probe_plan,cycle,event)
+                self, page, observed, before, after, probe_plan, cycle, event,
+                reanchor_on_clipped=ambiguous_advance)
             if outcome['state']!='NO_MOVE_CANDIDATE':
-                if periodic:
+                if sub_row_probe:
                     summary['bottom_resumes']+=1
-                    return self.recover_position(summary,inventory,observed,previous,after,plan,
-                                                 extra_touch=confirmation['probes']*probe_plan['touch_length_px'])
+                    return self.recover_position(
+                        summary, inventory, observed, previous, after, plan,
+                        extra_touch=confirmation['probes'] * probe_plan['touch_length_px'],
+                        reanchor=ambiguous_advance)
                 raise RuntimeError('ambiguous terminal page moved during bottom probe; checkpoint preserved')
             stationary.append(outcome)
             before,page=after,view

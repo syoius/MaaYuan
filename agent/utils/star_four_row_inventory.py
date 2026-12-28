@@ -552,7 +552,8 @@ def _boundary_matches(previous, current, before, after, touch_length, offsets, *
     return matches
 
 
-def classify_boundary(previous, current, before, after, plan, *, extra_touch=0):
+def classify_boundary(previous, current, before, after, plan, *, extra_touch=0,
+                      defer_ambiguous_advance=False):
     """Verify shortened or stationary swipes against the existing tail evidence."""
     target_rows = plan.get('expected_row_offset', plan['target_rows'])
     touch_length = plan['touch_length_px'] + extra_touch
@@ -594,6 +595,10 @@ def classify_boundary(previous, current, before, after, plan, *, extra_touch=0):
         return {'state': 'NO_MOVE_CANDIDATE' if stationary else 'MOVED',
                 'basis': 'boundary', 'row_offset': matches[0][0]}
     if not partial and target_rows == 4 and any(offset==target_rows for offset,_,_ in matches):
+        if defer_ambiguous_advance:
+            return {'state': 'TERMINAL_CANDIDATES', 'basis': 'boundary',
+                    'row_offsets': evidence['matched_offsets'], 'position_evidence': evidence,
+                    'ambiguous_advance': True}
         # A regular landing can share periodic name pixels with shorter
         # offsets. In this case the normal calibrated motion check breaks
         # the tie. Stationary and partial boundaries were handled above.
@@ -601,10 +606,12 @@ def classify_boundary(previous, current, before, after, plan, *, extra_touch=0):
     return {'state': 'RECOVERY_REQUIRED', 'basis': 'boundary', 'position_evidence': evidence}
 
 
-def classify_scan_transition(previous, current, before, after, plan, *, extra_touch=0):
+def classify_scan_transition(previous, current, before, after, plan, *, extra_touch=0,
+                             defer_ambiguous_advance=False):
     """Apply planned rows outside verified list boundaries."""
     _, current_layout = _validate_grid(current)
-    decision = classify_boundary(previous, current, before, after, plan, extra_touch=extra_touch)
+    decision = classify_boundary(previous, current, before, after, plan, extra_touch=extra_touch,
+                                 defer_ambiguous_advance=defer_ambiguous_advance)
     first = current_layout['row_centers'][0]
     if decision is None:
         # Four-row steps can leave no shared readable cards. In that case,
