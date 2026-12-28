@@ -4,7 +4,10 @@ import hashlib,json,time
 from pathlib import Path
 import cv2
 import numpy as np
+from utils.star_four_row_inventory import STAR_LEVEL_LIMITS
 from utils.star_geometry import create_screenshot_profile, refine_star_content_bounds
+from utils.star_level_template import match_level
+from utils.star_name_template import match_name
 from utils.star_grid_geometry import build_card_candidates, find_circle_proposals
 from utils.star_ocr_postprocess import StarFieldResolver, _has_suffix
 from utils.star_quality_postprocess import quality_rect_for_card, recognize_quality
@@ -112,10 +115,40 @@ def _can_finish_field(backend, kind, variants, resolution, min_raw):
 class Recognizer:
     def __init__(self,provider,backend,output,*,save_debug_crops=True):
         self.provider=provider;self.backend=backend;self.output=Path(output);self.calls=0;self.save_debug_crops=save_debug_crops
-    def field(self,image,rect,kind,source_id,card):
+    @staticmethod
+    def _field_without_ocr(rect, start, kind, value, confidence, source):
+        key = 'normalized' if kind == 'name' else 'level'
+        return {'source_rect': rect, 'variants': [], 'resolved': value, 'confidence': confidence,
+                'resolution': {'raw': '', key: value, 'confidence': confidence,
+                               'reasons': ['level_crop_clipped'] if value is None else []},
+                'source': source, 'max_raw_confidence': confidence, 'low_confidence': value is None,
+                'fallback': False, 'fallback_calls': 0, 'fallback_ocr_ms': 0.,
+                'preprocess_ms': now_ms(start), 'ocr_ms': 0., 'wall_ms': now_ms(start)}
+
+    def field(self,image,rect,kind,source_id,card,*,content_bounds=None):
         start=time.perf_counter();x,y,w,h=[int(rect[k]) for k in ['x','y','width','height']]
         if min(x,y,w,h)<0 or not w or not h or x+w>image.shape[1] or y+h>image.shape[0]:raise ValueError('invalid field ROI')
-        crop=image[y:y+h,x:x+w].copy();large=cv2.resize(crop,None,fx=3,fy=3,interpolation=cv2.INTER_CUBIC)
+        crop = image[y:y+h, x:x+w]
+        if self.save_debug_crops and card['rowIndex'] in [0,3]:
+            save_image(self.output/'debug-crops'/f'{source_id}-r{card["rowIndex"]}c{card["columnIndex"]}-{kind}.png',crop)
+        if kind == 'level':
+            # The list fades over the top edge even when the ROI itself is inside the grid.
+            if content_bounds is not None and y < content_bounds['y'] + 4:
+                return self._field_without_ocr(rect, start, kind, None, 0., 'clipped')
+            quality = card.get('qualityEvidence', {}).get('quality')
+            reading = match_level(
+                crop, STAR_LEVEL_LIMITS.get(quality, 0),
+                remove_edge_glare=quality in ('蓝', '绿', '白', 'blue', 'green', 'white'),
+            )
+            if reading is not None:
+                return self._field_without_ocr(rect, start, kind, *reading, 'template')
+        elif kind == 'name' and content_bounds is not None:
+            bottom = content_bounds['y'] + content_bounds['height']
+            if y >= content_bounds['y'] and y + h <= bottom - 4:
+                reading = match_name(crop, self.backend.section())
+                if reading is not None:
+                    return self._field_without_ocr(rect, start, kind, *reading, 'template')
+        large = cv2.resize(crop,None,fx=3,fy=3,interpolation=cv2.INTER_CUBIC)
         prep=now_ms(start);variants=[]
         def invoke(label,prepared):
             result=self.provider(np.ascontiguousarray(prepared));self.calls+=1
@@ -133,14 +166,18 @@ class Recognizer:
         value=res.get('normalized') if kind=='name' else res.get('level')
         max_score=max([t['score'] for v in variants for t in v['all_results']],default=0.)
         # Raw variants and native resolver output remain separate. No hand correction.
-        if self.save_debug_crops and card['rowIndex'] in [0,3]:save_image(self.output/'debug-crops'/f'{source_id}-r{card["rowIndex"]}c{card["columnIndex"]}-{kind}.png',crop)
         return {'source_rect':rect,'variants':variants,'resolution':res,'resolved':value,'confidence':res['confidence'],'max_raw_confidence':max_score,'low_confidence':max_score<.9,'fallback':fallback,'fallback_calls':len(variants)-1,'fallback_ocr_ms':sum(v['ocr_ms'] for v in variants[1:]),'preprocess_ms':prep,'ocr_ms':sum(v['ocr_ms'] for v in variants),'wall_ms':now_ms(start)}
     def image(self,image,source_id,geometry=None,geometry_wall_ms=0.0):
         image=np.ascontiguousarray(image).copy();image.flags.writeable=False;original=hash_image(image);start=time.perf_counter();t=time.perf_counter();reused=geometry is not None
         g=geometry if reused else self.backend.geometry(image);geometry_wall=geometry_wall_ms if reused else now_ms(t);records=[]
         for c in g['cards']:
             if c['completeness']!='complete':continue
-            fields={k:self.field(image,c[k+'Rect'],k,source_id,c) for k in ['name','level']}
+            fields = {
+                'name': self.field(image, c['nameRect'], 'name', source_id, c,
+                                   content_bounds=g['profile']['contentBounds']),
+                'level': self.field(image, c['levelRect'], 'level', source_id, c,
+                                    content_bounds=g['profile']['contentBounds']),
+            }
             q=c['qualityEvidence'];occ=f'{source_id}:r{c["rowIndex"]}c{c["columnIndex"]}'
             record={'occurrenceId':occ,'sourceImageId':source_id,'section':'main','row':c['rowIndex'],'column':c['columnIndex'],'card':c,'fields':fields,'quality':q,'resolved':{'name':fields['name']['resolved'],'level':fields['level']['resolved'],'quality':q['quality']},
               'businessCandidate':{'card_id':occ,'source_image':source_id,'source_position':f'r{c["rowIndex"]}c{c["columnIndex"]}','page_type':'main','recognized_name':fields['name']['resolved'],'recognized_level':fields['level']['resolved'],'recognized_quality':q['quality'],'final_name':fields['name']['resolved'],'final_level':fields['level']['resolved'],'final_quality':q['quality'],'is_complete_card':True,'manual_override':False,'overlap_duplicate_of':None}}

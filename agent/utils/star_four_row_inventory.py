@@ -125,12 +125,14 @@ def confirmed_no_move(*decisions):
     return len(decisions)==3 and all(isinstance(d,dict) and d.get('state')=='NO_MOVE_CANDIDATE' for d in decisions)
 
 
+STAR_LEVEL_LIMITS = {'橙':60,'紫':60,'蓝':50,'绿':40,'白':30,'orange':60,'purple':60,'blue':50,'green':40,'white':30}
+
+
 def _required_fields_valid(record):
-    limits={'橙':60,'紫':60,'蓝':50,'绿':40,'白':30,'orange':60,'purple':60,'blue':50,'green':40,'white':30}
     fields = record['resolved']
     name, quality, level = (fields.get(field) for field in ('name', 'quality', 'level'))
-    return (isinstance(name, str) and bool(name.strip()) and quality in limits
-            and type(level) is int and 1 <= level <= limits[quality])
+    return (isinstance(name, str) and bool(name.strip()) and quality in STAR_LEVEL_LIMITS
+            and type(level) is int and 1 <= level <= STAR_LEVEL_LIMITS[quality])
 
 
 def validate_fields(page):

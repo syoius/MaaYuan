@@ -31,7 +31,7 @@ from utils.star_four_row_inventory import (
     plan_forward, recovery_swipe, retry_swipe, validate_swipe, verify_recovery, verify_recovery_anchor,
 )
 __all__=['StarFullLocalOcrShadow', 'StarScanLocal']
-SCAN_SWIPE_TIMING = {'swipe_duration_ms': 600, 'swipe_end_hold_ms': 600}
+SCAN_SWIPE_TIMING = {'swipe_duration_ms': 500, 'swipe_end_hold_ms': 500}
 FORWARD_SETTLE_MAX_S = 8
 SYNC_DIAGNOSTICS_RETENTION_VERSION = 1
 ORANGE_FILTER_SECTIONS = {
@@ -223,13 +223,14 @@ class FullShadowSession:
             if consecutive>=2:
                 self.current_stability=checks;return image
         raise RuntimeError('page did not settle within bounded screenshot checks')
-    def stabilize_forward(self,image,label,section,released):
+    def stabilize_forward(self,image,label,section,released,*,early_confirmation=False):
         """Return immediately on reliable stability, within FORWARD_SETTLE_MAX_S."""
         deadline=released+FORWARD_SETTLE_MAX_S;checks=[];consecutive=0;self.current_stability=checks
         self.current_forward_stability={'window_ms':int(FORWARD_SETTLE_MAX_S*1000),'period_ms':200,'complete':False}
-        started=time.perf_counter()
+        first_observed=time.perf_counter()
+        started=first_observed
         tracker=NameStability(getattr(self,'settling_geometry',None))
-        latest=tracker.prepare(image,getattr(self,'settled_frame',None))
+        latest=tracker.prepare(image,getattr(self,'settled_frame',None),defer_names=True)
         self.current_forward_stability['name_prepare_ms']=now_ms(started)
         older=None;previous_motion=None
         attempt=0;target=released+.2
@@ -238,14 +239,20 @@ class FullShadowSession:
             remaining=target-time.perf_counter()
             if remaining>0:time.sleep(remaining)
             if time.perf_counter()>=deadline:break
-            requested=time.perf_counter();target=max(target+.2,requested+.2)
+            requested=time.perf_counter()
             next_image=self.capture(label+f'-stable-{attempt}');attempt+=1
             self.check_backpack(next_image,section)
             if time.perf_counter()>=deadline:break
-            started=time.perf_counter();current=tracker.prepare(next_image,latest)
-            evidence=latest.compare(current);pair=glyph_motion(latest,current)
+            started=time.perf_counter()
+            current=tracker.prepare(next_image,latest,defer_names=True)
+            evidence=latest.compare(current)
+            if evidence['stable']:
+                tracker.prepare_glyphs(latest)
+                pair=glyph_motion(latest,current)
+            else:
+                pair={'reliable': False, 'reason': 'viewport stability check failed'}
             reliable=pair.get('reliable') and max(abs(pair[k]) for k in ('dx','dy'))<=2
-            consecutive=consecutive+1 if evidence['stable'] and reliable else 0
+            consecutive=consecutive+1 if reliable else 0
             span=None;direct=None
             if consecutive>=2:
                 # Independently verify the same three frames, including the
@@ -261,6 +268,12 @@ class FullShadowSession:
                 self.current_forward_stability.update(complete=True,comparisons=len(checks),settle_ms=now_ms(released))
                 self.settled_frame=current
                 return next_image
+            if early_confirmation and attempt==1 and consecutive==1 and max(abs(pair[k]) for k in ('dx','dy'))<=1:
+                # Keep a minimum observation span even when the initial capture is slow.
+                target=max(target+.15,requested+.15,first_observed+.30)
+                self.current_forward_stability['early_confirmation_ms']=150
+            else:
+                target=max(target+.2,requested+.2)
         self.current_forward_stability.update(comparisons=len(checks),settle_ms=now_ms(released))
         raise RuntimeError(f'forward page did not settle within {FORWARD_SETTLE_MAX_S} seconds; moving frame rejected before OCR')
 
@@ -301,7 +314,9 @@ class FullShadowSession:
             self.events.append(ev);self.current_stability=[];self.current_forward_stability={}
             try:
                 image=self.capture(self.section+'-'+label);self.check_backpack(image,self.section)
-                image=self.stabilize_forward(image,self.section+'-'+label,self.section,released)
+                ordinary_page = kind == 'normal' and label.startswith('page-') and label[5:].isdigit()
+                image=self.stabilize_forward(image,self.section+'-'+label,self.section,released,
+                                             early_confirmation=ordinary_page)
                 ev['forward_stability']=self.current_forward_stability
                 ev.update(settled=True,gesture_start_to_stable_ms=ms+now_ms(released))
                 return image,ev
@@ -894,8 +909,9 @@ class FullShadowSession:
             self.ocr_backend=NativeStarOcr(PACKAGED_RUNTIME, lambda: self.section)
             owner=self
             class RecoverableRecognizer(Recognizer):
-                def field(self,image,rect,kind,sid,card):
-                    first=owner.call_count+1;result=super().field(image,rect,kind,sid,card)
+                def field(self,image,rect,kind,sid,card,*,content_bounds=None):
+                    first=owner.call_count+1
+                    result=super().field(image,rect,kind,sid,card,content_bounds=content_bounds)
                     with (owner.out/'completed-fields.jsonl').open('a',encoding='utf-8') as f:f.write(json.dumps({'image':sid,'row':card['rowIndex'],'column':card['columnIndex'],'field':kind,'source_rect':rect,'resolved':result['resolved'],'confidence':result['confidence'],'call_indices':list(range(first,owner.call_count+1))},ensure_ascii=False)+'\n')
                     return result
             self.recognizer=RecoverableRecognizer(self.ocr,self.ocr_backend,self.out,save_debug_crops=False)

@@ -94,6 +94,22 @@ class NativePostprocessTests(unittest.TestCase):
                 with self.subTest(section=section, values=values):
                     self.compare('name', values, section)
 
+    def test_name_can_be_confirmed_by_two_variants_when_best_token_is_unknown(self):
+        first = {'variant': 'color_3x', 'all_results': [{'text': '☑禄存', 'score': .85599}]}
+        second = {'variant': 'contrast_3x', 'all_results': [{'text': '祿存', 'score': .834098}]}
+        unknown = {'variant': 'otsu_3x', 'all_results': [{'text': '禄仔', 'score': .871324}]}
+        backend = self.backends['support']
+        result = backend.resolve('name', [first, second, unknown])
+        self.assertEqual(result, dict(raw='禄存', normalized='禄存', confidence=.83,
+                                      reasons=['name_variant_consensus']))
+
+        same_variant = {**first, 'all_results': first['all_results'] + second['all_results']}
+        weak_variant = {**second, 'all_results': [{'text': '祿存', 'score': .82}]}
+        conflict = {'variant': 'other', 'all_results': [{'text': '地劫', 'score': .86}]}
+        for inputs in ([same_variant, unknown], [first, weak_variant, unknown],
+                       [first, second, unknown, conflict]):
+            self.assertIsNone(backend.resolve('name', inputs)['normalized'])
+
     def test_level_ascii_bounds_negative_and_multiple_numbers_match_golden(self):
         texts = ['1', '60級', '0', '61', 'O1级', '6o級', '负1级', '負1級',
                  '-1级', '1級60', '未知', '', '６０級', '٦٠級', '²級',
@@ -147,6 +163,59 @@ class NativePostprocessTests(unittest.TestCase):
         self.assertEqual(result['fallback_ocr_ms'], recognizer.calls - 1)
         self.assertEqual(result['fallback'], recognizer.calls > 1)
         return result
+
+    def test_confident_level_template_skips_context_ocr(self):
+        image = np.zeros((32, 58, 3), np.uint8)
+        rect = {'x': 0, 'y': 0, 'width': 58, 'height': 32}
+        card = {'rowIndex': 0, 'columnIndex': 0, 'qualityEvidence': {'quality': '橙'}}
+        recognizer = Recognizer(lambda _: self.fail('OCR should not run'), self.backends['main'],
+                                self.output, save_debug_crops=False)
+        with patch('utils.star_local_ocr_shadow.match_level', return_value=(60, .97)):
+            result = recognizer.field(image, rect, 'level', 'test', card)
+        self.assertEqual((result['resolved'], result['source'], result['ocr_ms']), (60, 'template', 0.))
+        self.assertEqual(recognizer.calls, 0)
+
+    def test_confident_name_template_skips_ocr_on_a_complete_card(self):
+        image = np.zeros((40, 90, 3), np.uint8)
+        rect = {'x': 0, 'y': 8, 'width': 90, 'height': 26}
+        card = {'rowIndex': 0, 'columnIndex': 0}
+        recognizer = Recognizer(lambda _: self.fail('OCR should not run'), self.backends['support'],
+                                self.output, save_debug_crops=False)
+        with patch('utils.star_local_ocr_shadow.match_name', return_value=('禄存', .96)) as match:
+            result = recognizer.field(image, rect, 'name', 'test', card, content_bounds={'y': 0, 'height': 40})
+        self.assertEqual(match.call_args.args[1], 'support')
+        self.assertEqual((result['resolved'], result['source'], recognizer.calls), ('禄存', 'template', 0))
+
+    def test_level_mask_drops_detached_glare_without_accepting_a_clipped_glyph(self):
+        from utils.star_level_template import level_features
+
+        clear = np.zeros((32, 60, 3), np.uint8)
+        clear[7:23, 17:21] = 255
+        clear[6:25, 28:32] = 255
+        clear[8:23, 36:42] = 255
+        clear[13:16, 28:42] = 255
+
+        with_glare = clear.copy()
+        with_glare[30:, 5:15] = 255
+        self.assertIsNone(level_features(with_glare))
+        restored = level_features(with_glare, remove_edge_glare=True)
+        self.assertIsNotNone(restored)
+        for actual, expected in zip(restored, level_features(clear), strict=True):
+            np.testing.assert_array_equal(actual, expected)
+
+        with_glare[:8, 17:21] = 255
+        self.assertIsNone(level_features(with_glare, remove_edge_glare=True))
+
+    def test_level_at_clipped_top_is_deferred_without_ocr_or_template(self):
+        image = np.zeros((320, 58, 3), np.uint8)
+        rect = {'x': 0, 'y': 274, 'width': 58, 'height': 32}
+        card = {'rowIndex': 0, 'columnIndex': 0}
+        recognizer = Recognizer(lambda _: self.fail('OCR should not run'), self.backends['main'],
+                                self.output, save_debug_crops=False)
+        with patch('utils.star_local_ocr_shadow.match_level') as match:
+            result = recognizer.field(image, rect, 'level', 'test', card, content_bounds={'y': 272})
+        match.assert_not_called()
+        self.assertEqual((result['resolved'], result['source']), (None, 'clipped'))
 
     def test_color_requires_reliable_catalog_name_or_suffixed_level(self):
         for kind, text, expected in [('name', '天機', '天机'), ('level', '60级', 60), ('level', '60級', 60)]:

@@ -1,4 +1,4 @@
-"""Star field postprocessing, equivalent to the retained star-postprocess.js.
+"""Star field postprocessing for the native backpack recognizer.
 
 Reuse the existing runtime JSON and Context OCR candidates. Do not apply the
 operator normalizer (NFKC/zhconv) or the item counter's Unicode digit extraction:
@@ -36,16 +36,32 @@ def resolve_catalog_name(candidates, allowed_names, aliases):
     # max and sorted are stable on ties, as are the JS candidate sorts.
     best = max(cleaned, key=lambda item: item['confidence'])
     normalized = aliases.get(best['text'], best['text'])
+    reasons = []
     if normalized in allowed_names:
-        agreement = sum(aliases.get(item['text'], item['text']) == normalized
-                        for item in cleaned)
-        confidence = min(.99, best['confidence'] * .85 + min(agreement, 3) * .05)
-        return dict(raw=best['text'], normalized=normalized,
-                    confidence=_round_confidence(confidence), reasons=[])
-    # Never fall back from the highest-scoring unknown to a lower-scoring name.
-    return dict(raw=best['text'], normalized=None,
-                confidence=_round_confidence(best['confidence'] * .5),
-                reasons=['name_unknown'])
+        agreement = sum(aliases.get(item['text'], item['text']) == normalized for item in cleaned)
+    else:
+        # Each preprocessing variant gets one vote from its own strongest token.
+        winners = {}
+        for item in cleaned:
+            variant = item.get('variant')
+            if variant and (variant not in winners or item['confidence'] > winners[variant]['confidence']):
+                winners[variant] = item
+        votes = []
+        for item in winners.values():
+            canonical = aliases.get(item['text'], item['text'])
+            if item['confidence'] >= .83 and canonical in allowed_names:
+                votes.append((canonical, item))
+        names = {name for name, _ in votes}
+        if len(votes) < 2 or len(names) != 1:
+            return dict(raw=best['text'], normalized=None,
+                        confidence=_round_confidence(best['confidence'] * .5),
+                        reasons=['name_unknown'])
+        normalized, best = max(votes, key=lambda vote: vote[1]['confidence'])
+        agreement = len(votes)
+        reasons = ['name_variant_consensus']
+    confidence = min(.99, best['confidence'] * .85 + min(agreement, 3) * .05)
+    return dict(raw=best['text'], normalized=normalized,
+                confidence=_round_confidence(confidence), reasons=reasons)
 
 
 def parse_level(value):
