@@ -19,6 +19,7 @@ from utils.star_bag_ocr import recognize_bag,empty_bag,bag_summary
 from utils import logger
 from utils.star_swipe_calibration import swipe_pipeline
 from utils.star_frame_stability import NameStability, glyph_motion
+from utils.star_scan_retention import SYNC_DIAGNOSTICS_RETENTION_VERSION, compact_star_run
 from utils.star_backpack_filter import BackpackQualityFilter, initial_list_fits_in_view
 from utils.star_backpack_navigation import (
     TAB_RENDER_GRACE_S, identify_star_entry, prepare_star_backpack_entry, run_navigation_node, wait_for_backpack_tab,
@@ -33,7 +34,6 @@ from utils.star_four_row_inventory import (
 __all__=['StarFullLocalOcrShadow', 'StarScanLocal']
 SCAN_SWIPE_TIMING = {'swipe_duration_ms': 500, 'swipe_end_hold_ms': 500}
 FORWARD_SETTLE_MAX_S = 8
-SYNC_DIAGNOSTICS_RETENTION_VERSION = 1
 ORANGE_FILTER_SECTIONS = {
     'orange': ('main', 'support'),
     'orange_with_purple_main': ('support',),
@@ -992,8 +992,9 @@ class StarFullLocalOcrShadow(CustomAction):
         try:
             return session.execute()
         finally:
-            call(diagnostics,'finish_star',session.out,
-                 stopped=getattr(getattr(context,'tasker',None),'stopping',False) or getattr(context,'stop',False) is True)
+            stopped = getattr(getattr(context,'tasker',None),'stopping',False) or getattr(context,'stop',False) is True
+            call(diagnostics,'finish_star',session.out,stopped=stopped)
+            compact_star_run(session.out, REPO, stopped=stopped)
 
 
 @AgentServer.custom_action('StarScanLocal')
@@ -1009,4 +1010,8 @@ class StarScanLocal(CustomAction):
         if 'run_id' in params:
             options['run_id'] = params['run_id']
         session = FullShadowSession(context, options, scan_scope=scope)
-        return session.execute()
+        try:
+            return session.execute()
+        finally:
+            stopped = getattr(getattr(context,'tasker',None),'stopping',False) or getattr(context,'stop',False) is True
+            compact_star_run(session.out, REPO, stopped=stopped)

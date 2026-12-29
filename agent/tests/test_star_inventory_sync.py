@@ -264,7 +264,77 @@ class InventorySyncTests(unittest.TestCase):
 
 
 class DiagnosticsRetentionTests(unittest.TestCase):
-    def test_prunes_only_a_new_healthy_run_after_verified_sync(self):
+    def test_failure_keeps_at_most_six_indexed_frames_and_two_pages(self):
+        from utils.star_scan_retention import SYNC_DIAGNOSTICS_RETENTION_VERSION
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            batch = root / 'batch'
+            (batch / 'pages').mkdir(parents=True)
+            captures = [{'file': f'{i:03d}-support-page.png'} for i in range(20)]
+            pages = [{'file': f'support-{i:03d}.json'} for i in range(8)]
+            for capture in captures:
+                (batch / capture['file']).write_bytes(b'indexed screenshot')
+            for page, capture in zip(pages, captures, strict=False):
+                sync.write(batch / 'pages' / page['file'], {'capture': capture})
+            sync.write(batch / 'error.json', {'error': 'position uncertain'})
+            sync.write(batch / 'inventory.json', {
+                'complete': False, 'bag': {'file': captures[0]['file']}, 'experience': {},
+            })
+            sync.write(batch / 'result.json', {
+                'run_id': batch.name, 'outcome': 'failed_stop', 'sections': {}, 'action_wall_ms': 12,
+                'diagnostics_retention_version': SYNC_DIAGNOSTICS_RETENTION_VERSION,
+                'captures': captures, 'pages': pages, 'events': [{'swipe': i} for i in range(10)],
+            })
+            sync.compact_star_run(batch, root)
+            result = json.loads((batch / 'result.json').read_text(encoding='utf-8'))
+            self.assertEqual(result['captures'], [captures[i] for i in (0, 6, 7, 17, 18, 19)])
+            self.assertEqual(result['pages'], pages[-2:])
+            self.assertEqual(len(result['events']), 4)
+            self.assertEqual(len(list(batch.glob('*.png'))), 6)
+            self.assertEqual(len(list((batch / 'pages').glob('*.json'))), 2)
+            self.assertTrue((batch / 'error.json').is_file())
+
+    def test_local_success_and_user_stop_are_compact(self):
+        from utils.star_scan_retention import SYNC_DIAGNOSTICS_RETENTION_VERSION
+        for stopped in (False, True):
+            with self.subTest(stopped=stopped), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                batch = root / 'batch'
+                batch.mkdir()
+                capture = batch / '001-support-page.png'
+                capture.touch()
+                sync.write(batch / 'inventory.json', {'complete': not stopped,
+                           'experience': {'captured': not stopped, 'complete': not stopped}})
+                sync.write(batch / 'result.json', {
+                    'run_id': batch.name, 'outcome': 'failed_stop' if stopped else 'completed',
+                    'sections': {}, 'action_wall_ms': 12,
+                    'diagnostics_retention_version': SYNC_DIAGNOSTICS_RETENTION_VERSION,
+                    'captures': [{'file': capture.name}],
+                })
+                sync.compact_star_run(batch, root, stopped=stopped)
+                self.assertFalse(capture.exists())
+                self.assertTrue((batch / 'inventory.json').is_file())
+
+    def test_sampling_marker_preserves_successful_runs_for_local_replay(self):
+        from utils.star_scan_retention import SYNC_DIAGNOSTICS_RETENTION_VERSION
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            batch = root / 'debug' / 'batch'
+            batch.mkdir(parents=True)
+            (root / 'debug/keep-star-level-samples.flag').touch()
+            capture = batch / '001-support-page.png'
+            capture.touch()
+            sync.write(batch / 'inventory.json', {'complete': True,
+                       'experience': {'captured': True, 'complete': True}})
+            sync.write(batch / 'result.json', {
+                'run_id': batch.name, 'outcome': 'completed', 'sections': {}, 'action_wall_ms': 12,
+                'diagnostics_retention_version': SYNC_DIAGNOSTICS_RETENTION_VERSION,
+                'captures': [{'file': capture.name}],
+            })
+            sync.compact_star_run(batch, root, synced=True)
+            self.assertTrue(capture.is_file())
+    def test_compacts_new_runs_and_preserves_retry_data(self):
+        from utils.star_scan_retention import SYNC_DIAGNOSTICS_RETENTION_VERSION
         cases=(
             ('synced',True,True,True),
             ('upload_failed',True,True,False),
@@ -289,7 +359,7 @@ class DiagnosticsRetentionTests(unittest.TestCase):
                         'pages':[{'file':'support-010.json'}],
                         'events':[{'section':'support','swipe':10}]}
                 if versioned:
-                    report['diagnostics_retention_version']=sync.SYNC_DIAGNOSTICS_RETENTION_VERSION
+                    report['diagnostics_retention_version']=SYNC_DIAGNOSTICS_RETENTION_VERSION
                 sync.write(batch/'result.json',report)
                 generated=('001-support-page-010.png','002-support-bottom-confirmation-stable-0.png',
                            'pages/support-010.json','pages/checkpoints.jsonl','support-swipe-010-claim.json',
@@ -323,18 +393,23 @@ class DiagnosticsRetentionTests(unittest.TestCase):
                     self.assertEqual(post.call_count,int(scan_complete))
 
                 result=json.loads((batch/'result.json').read_text(encoding='utf-8'))
-                if label=='synced':
-                    self.assertTrue(result['diagnostics_pruned'])
-                    self.assertEqual(result['outcome'],'synced')
-                    self.assertEqual(result['sections']['support']['final_count'],1)
-                    self.assertTrue(all(not (batch/name).exists() for name in generated))
-                else:
+                if not versioned:
                     self.assertEqual(result,report)
                     self.assertTrue(all((batch/name).is_file() for name in generated))
+                else:
+                    self.assertTrue(result['diagnostics_pruned'])
+                    self.assertEqual(result['outcome'],'synced' if success else report['outcome'])
+                    self.assertEqual(result['sections']['support']['final_count'],1)
+                    if label in ('synced','upload_failed'):
+                        self.assertTrue(all(not (batch/name).exists() for name in generated))
+                    else:
+                        self.assertTrue((batch/'pages/support-010.json').is_file())
+                        self.assertFalse((batch/'completed-fields.jsonl').exists())
                 for name in ('inventory.json','untracked-note.json','099-unindexed.png'):
                     self.assertTrue((batch/name).is_file(),name)
-                for name in ('inventory-sync.json','sync-binding.json','sync-result.json'):
-                    self.assertEqual((batch/name).is_file(),scan_complete,name)
+                for name in ('inventory-sync.json','sync-binding.json'):
+                    self.assertEqual((batch/name).is_file(),scan_complete and (not success or not versioned),name)
+                self.assertEqual((batch/'sync-result.json').is_file(),scan_complete)
                 self.assertEqual((root/'other-run'/'001-support-page-010.png').read_bytes(),b'historical evidence')
 
 
@@ -389,6 +464,7 @@ class ExperienceRequestTests(unittest.TestCase):
     uploaded_details = []
     def open_request(request, *, timeout):
      payload = json.loads(request.data)
+     self.assertEqual(payload, json.loads((a.out/'inventory-sync.json').read_text(encoding='utf-8')))
      uploaded_details.append(json.loads((a.out/'experience-results.json').read_text(encoding='utf-8')))
      return BytesIO(json.dumps(dict(data=dict(
          status='synced', scan_id=payload['scan_id'], account_id='test', generation=1,
@@ -421,7 +497,8 @@ class ExperienceRequestTests(unittest.TestCase):
     expected = dict(zip(('orange', 'purple', 'white'), counts))
     self.assertEqual(payload['experience'], expected)
     self.assertEqual(payload['counts'], dict(main=1, support=1))
-    self.assertEqual(payload, json.loads((a.out/'inventory-sync.json').read_text(encoding='utf-8')))
+    self.assertFalse((a.out/'inventory-sync.json').exists())
+    self.assertFalse((a.out/'sync-binding.json').exists())
     inventory = json.loads((a.out/'inventory.json').read_text(encoding='utf-8'))
     self.assertTrue(inventory['complete'])
     self.assertEqual(len(uploaded_details), 1)
