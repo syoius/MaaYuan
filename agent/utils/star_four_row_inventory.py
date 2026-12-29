@@ -125,12 +125,14 @@ def confirmed_no_move(*decisions):
     return len(decisions)==3 and all(isinstance(d,dict) and d.get('state')=='NO_MOVE_CANDIDATE' for d in decisions)
 
 
+STAR_LEVEL_LIMITS = {'橙':60,'紫':60,'蓝':50,'绿':40,'白':30,'orange':60,'purple':60,'blue':50,'green':40,'white':30}
+
+
 def _required_fields_valid(record):
-    limits={'橙':60,'紫':60,'蓝':50,'绿':40,'白':30,'orange':60,'purple':60,'blue':50,'green':40,'white':30}
     fields = record['resolved']
     name, quality, level = (fields.get(field) for field in ('name', 'quality', 'level'))
-    return (isinstance(name, str) and bool(name.strip()) and quality in limits
-            and type(level) is int and 1 <= level <= limits[quality])
+    return (isinstance(name, str) and bool(name.strip()) and quality in STAR_LEVEL_LIMITS
+            and type(level) is int and 1 <= level <= STAR_LEVEL_LIMITS[quality])
 
 
 def validate_fields(page):
@@ -552,7 +554,8 @@ def _boundary_matches(previous, current, before, after, touch_length, offsets, *
     return matches
 
 
-def classify_boundary(previous, current, before, after, plan, *, extra_touch=0):
+def classify_boundary(previous, current, before, after, plan, *, extra_touch=0,
+                      defer_ambiguous_advance=False):
     """Verify shortened or stationary swipes against the existing tail evidence."""
     target_rows = plan.get('expected_row_offset', plan['target_rows'])
     touch_length = plan['touch_length_px'] + extra_touch
@@ -594,6 +597,10 @@ def classify_boundary(previous, current, before, after, plan, *, extra_touch=0):
         return {'state': 'NO_MOVE_CANDIDATE' if stationary else 'MOVED',
                 'basis': 'boundary', 'row_offset': matches[0][0]}
     if not partial and target_rows == 4 and any(offset==target_rows for offset,_,_ in matches):
+        if defer_ambiguous_advance:
+            return {'state': 'TERMINAL_CANDIDATES', 'basis': 'boundary',
+                    'row_offsets': evidence['matched_offsets'], 'position_evidence': evidence,
+                    'ambiguous_advance': True}
         # A regular landing can share periodic name pixels with shorter
         # offsets. In this case the normal calibrated motion check breaks
         # the tie. Stationary and partial boundaries were handled above.
@@ -601,10 +608,12 @@ def classify_boundary(previous, current, before, after, plan, *, extra_touch=0):
     return {'state': 'RECOVERY_REQUIRED', 'basis': 'boundary', 'position_evidence': evidence}
 
 
-def classify_scan_transition(previous, current, before, after, plan, *, extra_touch=0):
+def classify_scan_transition(previous, current, before, after, plan, *, extra_touch=0,
+                             defer_ambiguous_advance=False):
     """Apply planned rows outside verified list boundaries."""
     _, current_layout = _validate_grid(current)
-    decision = classify_boundary(previous, current, before, after, plan, extra_touch=extra_touch)
+    decision = classify_boundary(previous, current, before, after, plan, extra_touch=extra_touch,
+                                 defer_ambiguous_advance=defer_ambiguous_advance)
     first = current_layout['row_centers'][0]
     if decision is None:
         # Four-row steps can leave no shared readable cards. In that case,

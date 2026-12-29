@@ -40,7 +40,7 @@ def owner_for(offsets):
     def stability(a,b):
         shift=b.offset-a.offset
         return {'stable':abs(shift)<=2,'ncc':1.,'shift_px':[0.,float(shift)],'response':1.}
-    def prepare(im, previous=None):
+    def prepare(im, previous=None, *, defer_names=False):
         frame=SimpleNamespace(offset=tags[id(im)])
         frame.compare=lambda other:stability(frame,other)
         return frame
@@ -90,17 +90,18 @@ class NameMotionTests(unittest.TestCase):
         self.assertFalse(name_motion(image*0,image*0,page['geometry'])['reliable'])
 
 class ForwardSettlingTests(unittest.TestCase):
-    def settle(self,offsets,*,global_stable=False,prepare_delay=0):
+    def settle(self,offsets,*,global_stable=False,prepare_delay=0,early_confirmation=False):
         owner,clock,image,motion,prepare,captures=owner_for(offsets)
         build=prepare.side_effect
-        def prepared(im, previous=None):
+        def prepared(im, previous=None, *, defer_names=False):
             if previous is None and prepare_delay:clock.sleep(prepare_delay)
             frame=build(im,previous)
             if global_stable:frame.compare=lambda _:dict(stable=True,ncc=1.,shift_px=[0.,0.],response=1.)
             return frame
         prepare.side_effect=prepared
-        with patch.object(production,'time',clock),patch.object(production,'now_ms',lambda start:(clock.value-start)*1000),patch.object(production,'glyph_motion',motion),patch.object(production,'NameStability',return_value=SimpleNamespace(prepare=prepare)):
-            result=production.FullShadowSession.stabilize_forward(owner,image,'unit','main',100.)
+        with patch.object(production,'time',clock),patch.object(production,'now_ms',lambda start:(clock.value-start)*1000),patch.object(production,'glyph_motion',motion),patch.object(production,'NameStability',return_value=SimpleNamespace(prepare=prepare, prepare_glyphs=Mock())):
+            result=production.FullShadowSession.stabilize_forward(owner,image,'unit','main',100.,
+                                                                  early_confirmation=early_confirmation)
         owner.ocr_backend.geometry.assert_not_called()
         self.assertEqual(prepare.call_count,1+len(captures))
         owner.motion_calls=motion.call_count
@@ -110,6 +111,29 @@ class ForwardSettlingTests(unittest.TestCase):
         self.assertEqual(len(captures),2);self.assertTrue(owner.current_forward_stability['complete'])
         self.assertLess(clock.value-100,.5)
         self.assertEqual(owner.motion_calls,3)
+    def test_ordinary_page_can_advance_second_probe_without_dropping_the_third_frame(self):
+        _,owner,clock,captures=self.settle([0,0],early_confirmation=True)
+        self.assertEqual(len(captures),2)
+        self.assertAlmostEqual(clock.sleeps[0],.2,places=3)
+        self.assertAlmostEqual(captures[1][1]-captures[0][1],.15,places=3)
+        self.assertEqual(owner.motion_calls,3)
+        self.assertEqual(owner.current_forward_stability['early_confirmation_ms'],150)
+
+    def test_failed_viewport_check_skips_optical_flow_and_keeps_the_standard_interval(self):
+        _,owner,_,captures=self.settle([6,6,6],early_confirmation=True)
+        self.assertEqual(len(captures),3)
+        self.assertAlmostEqual(captures[1][1]-captures[0][1],.2,places=3)
+        self.assertEqual(owner.motion_calls,3)
+        self.assertFalse(owner.current_stability[0]['name_motion']['reliable'])
+        self.assertNotIn('early_confirmation_ms',owner.current_forward_stability)
+
+    def test_fast_second_probe_still_rejects_accumulated_drift(self):
+        _,owner,_,captures=self.settle([1,2.5,2.5,2.5],global_stable=True,early_confirmation=True)
+        self.assertAlmostEqual(captures[1][1]-captures[0][1],.15,places=3)
+        self.assertAlmostEqual(captures[2][1]-captures[1][1],.2,places=3)
+        self.assertEqual(owner.current_stability[1]['stable_span_px'],2.5)
+        self.assertEqual(len(captures),3)
+
     def test_more_than_six_comparisons_can_succeed_within_time_bound(self):
         _,owner,clock,captures=self.settle([3,6,9,12,15,18,21,21,21])
         self.assertEqual(len(captures),9);self.assertLess(clock.value-100,production.FORWARD_SETTLE_MAX_S)
@@ -130,7 +154,7 @@ class ForwardSettlingTests(unittest.TestCase):
         self.assertGreaterEqual(captures[1][1]-captures[0][1],.199)
     def test_timeout_retains_checks_and_never_returns_a_moving_frame(self):
         owner,clock,image,motion,prepare,captures=owner_for(list(range(3,150,3)))
-        with patch.object(production,'time',clock),patch.object(production,'now_ms',lambda start:(clock.value-start)*1000),patch.object(production,'glyph_motion',motion),patch.object(production,'NameStability',return_value=SimpleNamespace(prepare=prepare)):
+        with patch.object(production,'time',clock),patch.object(production,'now_ms',lambda start:(clock.value-start)*1000),patch.object(production,'glyph_motion',motion),patch.object(production,'NameStability',return_value=SimpleNamespace(prepare=prepare, prepare_glyphs=Mock())):
             with self.assertRaisesRegex(RuntimeError,'before OCR'):
                 production.FullShadowSession.stabilize_forward(owner,image,'unit','main',100.)
         self.assertFalse(owner.current_forward_stability['complete']);self.assertGreater(len(captures),6)
@@ -145,19 +169,28 @@ class SwipeIntegrationTests(unittest.TestCase):
              capture=lambda label:image,current_stability=[],defer_capture_writes=nullcontext,
              context=SimpleNamespace(run_task=lambda node,pipeline:pipelines.append(pipeline) or detail))
         def legacy(im,*args):owner.current_stability=[{'stable':True},{'stable':True}];return im
-        def forward(im,*args):owner.current_stability=[{'stable':True},{'stable':True}];owner.current_forward_stability={'complete':True};return im
+        def forward(im,*args,**kwargs):owner.current_stability=[{'stable':True},{'stable':True}];owner.current_forward_stability={'complete':True};return im
         owner.stabilize=Mock(side_effect=legacy);owner.stabilize_forward=Mock(side_effect=forward)
         return owner,clock,pipelines,image
-    def test_forward_uses_600_600_zero_fixed_wait(self):
+    def test_forward_uses_500_500_zero_fixed_wait(self):
         with tempfile.TemporaryDirectory() as directory:
             owner,clock,pipelines,_=self.owner(directory)
             with patch.object(production,'time',clock),patch.object(production,'now_ms',lambda start:(clock.value-start)*1000):
                 plan={'mode':'normal','target_rows':4,'touch_length_px':630,'swipe_begin':[360,1000],'swipe_end':[360,370]}
                 _,event=production.FullShadowSession.swipe_capture(owner,{'swipes':0,'_deadline':200.},plan,'unit')
             params=pipelines[0]['StarSwipeEndHoldCalibrationNative']['action']['param']
-            self.assertEqual((params['duration'],params['end_hold'],params['begin'],params['end']),(600,600,[360,1000,1,1],[360,370,1,1]))
+            self.assertEqual((params['duration'],params['end_hold'],params['begin'],params['end']),(500,500,[360,1000,1,1],[360,370,1,1]))
             self.assertEqual(clock.sleeps,[]);self.assertEqual(event['wait_ms'],0.)
             owner.stabilize_forward.assert_called_once();owner.stabilize.assert_not_called()
+    def test_only_ordinary_page_gets_early_confirmation(self):
+        plan={'mode':'normal','target_rows':4,'touch_length_px':630,'swipe_begin':[360,1000],'swipe_end':[360,370]}
+        for label,allowed in (('page-001',True),('page-001-retry',False),('bottom-probe',False),('bottom-confirmation',False)):
+            with self.subTest(label=label),tempfile.TemporaryDirectory() as directory:
+                owner,clock,_,_=self.owner(directory)
+                with patch.object(production,'time',clock),patch.object(production,'now_ms',lambda start:(clock.value-start)*1000):
+                    production.FullShadowSession.swipe_capture(owner,{'swipes':0,'_deadline':200.},plan,label)
+                self.assertIs(owner.stabilize_forward.call_args.kwargs['early_confirmation'],allowed)
+
     def test_recovery_correction_and_confirmation_share_swipe_and_settling(self):
         for label,mode,rows,touch,begin,end in (
             ('reverse','recovery',2,332,397,729),
@@ -174,7 +207,7 @@ class SwipeIntegrationTests(unittest.TestCase):
                 self.assertEqual(event['target_rows'],rows)
                 self.assertEqual(event['plan'],plan)
                 node=pipelines[0]['StarSwipeEndHoldCalibrationNative'];params=node['action']['param']
-                self.assertEqual((params['duration'],params['end_hold'],node['post_delay']),(600,600,0))
+                self.assertEqual((params['duration'],params['end_hold'],node['post_delay']),(500,500,0))
                 self.assertEqual((params['begin'],params['end']),([360,begin,1,1],[360,end,1,1]))
                 self.assertEqual(clock.sleeps,[]);self.assertEqual(event['wait_ms'],0.)
                 owner.stabilize_forward.assert_called_once();owner.stabilize.assert_not_called()

@@ -586,6 +586,54 @@ class ScanStateTests(unittest.TestCase):
         self.assertEqual(saved[1]['scan_transition']['row_offsets'],[0,1,2,3,4])
         self.assertEqual([plan['touch_length_px'] for plan,_ in gestures[1:]],[80,80])
 
+    def test_full_support_tail_defers_a_periodic_advance_until_bottom_is_confirmed(self):
+        initial, before = repeated_page(4, 447)
+        tail, after = repeated_page(5, 433)
+        with tempfile.TemporaryDirectory() as directory:
+            owner, saved, gestures, _ = owner_for(
+                'support', [(initial, before), (tail, after)], [after, after, after, after], directory)
+            owner.bag = {'complete': True, 'currentCount': 36, 'capacity': 320, 'warnings': []}
+            owner.inventories['main'] = PositionInventory('main')
+            owner.inventories['main'].accept_initial(synthetic_page()[0])
+            owner.sections['main'] = {'complete': True}
+            inventory = owner.inventories['support']
+            swipe_capture = owner.swipe_capture
+
+            def swipe_at_checkpoint(summary, plan, label):
+                self.assertEqual(len(inventory.items), 16)
+                return swipe_capture(summary, plan, label)
+
+            owner.swipe_capture = swipe_at_checkpoint
+            summary = FullShadowSession.scan(owner, 'support', before)
+
+        self.assertEqual(saved[1]['status'], 'terminal_candidates')
+        self.assertEqual(saved[1]['scan_transition']['row_offsets'], [0, 1, 2, 3, 4])
+        self.assertEqual([label for _, label in gestures], ['page-001', 'bottom-probe', 'bottom-confirmation'])
+        self.assertEqual([plan['touch_length_px'] for plan, _ in gestures[1:]], [80, 80])
+        self.assertTrue(summary['terminal_confirmation']['stationary'])
+        self.assertTrue(summary['complete'])
+        self.assertEqual(summary['terminal_selection']['selected_row_offset'], 1)
+        self.assertEqual((summary['final_count'], summary['tail_new'], summary['tail_duplicates']), (20, 4, 12))
+
+    def test_full_support_probe_with_a_clipped_row_reanchors_without_committing_the_tail(self):
+        initial, before = repeated_page(4, 447)
+        tail, after = repeated_page(5, 433)
+        probe, moved = repeated_page(5, 388)
+        probe['geometry']['cards'].append({'rowIndex': 4, 'completeness': 'partial_bottom'})
+        with tempfile.TemporaryDirectory() as directory:
+            owner, saved, gestures, _ = owner_for(
+                'support', [(initial, before), (tail, after), (probe, moved)], [after, moved], directory)
+            error = rows.BoundaryPositionError('missing recovery evidence', {})
+            with patch.object(owner, 'recover_position', side_effect=error) as recover:
+                with self.assertRaisesRegex(rows.BoundaryPositionError, 'missing recovery evidence'):
+                    FullShadowSession.scan(owner, 'support', before)
+        recover.assert_called_once()
+        self.assertTrue(recover.call_args.kwargs['reanchor'])
+        self.assertEqual(len(owner.inventories['support'].items), 16)
+        self.assertEqual([label for _, label in gestures], ['page-001', 'bottom-probe'])
+        self.assertEqual(saved[-1]['scan_transition']['state'], 'RECOVERY_REQUIRED')
+        self.assertNotIn('terminal_selection', owner.sections['support'])
+
     def test_periodic_probe_that_moves_requires_new_position_evidence(self):
         initial,before = repeated_page(4,403)
         moved,after = repeated_page(4,353)

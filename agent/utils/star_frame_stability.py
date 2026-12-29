@@ -21,6 +21,7 @@ class StabilityFrame:
         self.ncc_vector = centered.ravel()
         self.norm = float(np.linalg.norm(self.ncc_vector))
         self.name_points = None
+        self.names_prepared = False
 
     def compare(self, other):
         # OpenCV multiplies float32 inputs by the window in place on some builds.
@@ -42,6 +43,7 @@ class StabilityFrame:
         mask[self.gray < 125] = 0
         self.name_points = cv2.goodFeaturesToTrack(self.gray, maxCorners=300, qualityLevel=.03,
                                                    minDistance=3, mask=mask, blockSize=3)
+        self.names_prepared = True
 
 
 def _name_rects(frame, reference):
@@ -109,13 +111,18 @@ class NameStability:
     def __init__(self, reference=None):
         self.reference = reference
 
-    def prepare(self, image, previous=None):
+    def prepare(self, image, previous=None, *, defer_names=False):
         frame = StabilityFrame(image)
-        if previous is not None and np.array_equal(frame.gray, previous.gray):
+        if previous is not None and previous.names_prepared and np.array_equal(frame.gray, previous.gray):
             frame.name_points = previous.name_points
-        else:
-            frame.prepare_names(_name_rects(frame, self.reference))
+            frame.names_prepared = True
+        if not defer_names:
+            self.prepare_glyphs(frame)
         return frame
+
+    def prepare_glyphs(self, frame):
+        if not frame.names_prepared:
+            frame.prepare_names(_name_rects(frame, self.reference))
 
 
 def glyph_motion(before, after):
